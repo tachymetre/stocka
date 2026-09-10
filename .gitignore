@@ -1,7 +1,19 @@
-logs/*
-!.gitkeep
-node_modules/
-bower_components/
-temp
-.DS_Store
+# Compiled output
+/dist
+/tmp
+/out-tsc
+
+# Node
+/node_modules
+npm-debug.log*
+
+# Angular / build caches
+/.angular/cache
+.vitest-reports
+
+# IDEs and OS files
 .idea
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
