@@ -97,7 +97,7 @@ describe('firstBarAt', () => {
     ['on the last bar', 20, 10],
     ['after the last bar', 21, 11],
   ])('finds the position %s', (_, day, expected) => {
-    expect(firstBarAt(bars, day * 86_400)).toBe(expected);
+    expect(firstBarAt(bars.time, day * 86_400)).toBe(expected);
   });
 
   it('returns the next bar when the time falls in a gap', () => {
@@ -105,7 +105,7 @@ describe('firstBarAt', () => {
       [100, 1, 1, 1, 1, 1],
       [200, 1, 1, 1, 1, 1],
     ]);
-    expect(firstBarAt(gappy, 101)).toBe(1);
+    expect(firstBarAt(gappy.time, 101)).toBe(1);
   });
 });
 

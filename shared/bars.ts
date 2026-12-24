@@ -103,12 +103,12 @@ export function decodeBars(encoded: EncodedBars): Bars {
 }
 
 /** Index of the first bar at or after `time`; the bar count when there is none. */
-export function firstBarAt(bars: Bars, time: number): number {
+export function firstBarAt(times: Float64Array, time: number): number {
   let low = 0;
-  let high = bars.time.length;
+  let high = times.length;
   while (low < high) {
     const middle = (low + high) >>> 1;
-    if (bars.time[middle] < time) low = middle + 1;
+    if (times[middle] < time) low = middle + 1;
     else high = middle;
   }
   return low;
@@ -120,7 +120,7 @@ export function firstBarAt(bars: Bars, time: number): number {
  */
 export function appendBars(history: Bars, recent: Bars): Bars {
   if (recent.time.length === 0) return history;
-  const keep = firstBarAt(history, recent.time[0]);
+  const keep = firstBarAt(history.time, recent.time[0]);
   const merged = createBars(keep + recent.time.length);
   for (const column of Object.keys(merged) as (keyof Bars)[]) {
     merged[column].set(history[column].subarray(0, keep));
