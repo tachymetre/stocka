@@ -13,6 +13,6 @@ export interface ChartData {
   readonly intraday: boolean;
   /** Decimals to show for prices. */
   readonly decimals: number;
-  /** A price to compare with, drawn as a dashed line: yesterday's close on a one-day chart. */
+  /** The close before the first bar, drawn as a dashed line to compare with. For one-day charts. */
   readonly reference: number | null;
 }

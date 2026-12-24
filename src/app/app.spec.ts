@@ -1,0 +1,144 @@
+import { TestBed } from '@angular/core/testing';
+import { installFakeCanvas, resizeTo } from '../testing/fake-canvas';
+import { FakeServer, chartUrl, settle } from '../testing/fake-server';
+import { find, readList, render, textOf } from '../testing/render';
+import { App } from './app';
+import { QuoteStore } from './data/quote-store';
+
+let server: FakeServer;
+let page: ReturnType<typeof render<App>>;
+
+beforeEach(() => {
+  installFakeCanvas();
+  history.replaceState(null, '', '/');
+  server = new FakeServer();
+  server.stock();
+  server.stock({ symbol: 'MSFT', name: 'Microsoft Corporation', price: 486.2, previousClose: 490 });
+  page = render(App);
+});
+
+async function open(path: string): Promise<void> {
+  history.replaceState(null, '', path);
+  TestBed.inject(QuoteStore).openLocation();
+  await update();
+}
+
+async function update(): Promise<void> {
+  await settle();
+  resizeTo(800, 400);
+  page.detectChanges();
+}
+
+async function lookUp(text: string): Promise<void> {
+  const field = find<HTMLInputElement>(page, '#symbol');
+  field.value = text;
+  field.form!.requestSubmit();
+  await update();
+}
+
+function has(selector: string): boolean {
+  return page.nativeElement.querySelector(selector) !== null;
+}
+
+describe('App', () => {
+  it('starts with examples', () => {
+    expect(textOf(find(page, 'h1'))).toBe('Look up a stock');
+    const links = [...page.nativeElement.querySelectorAll('.examples a')];
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/?symbol=AAPL',
+      '/?symbol=MSFT',
+      '/?symbol=GOOG',
+      '/?symbol=SPY',
+      '/?symbol=%5EGSPC',
+      '/?symbol=BTC-USD',
+    ]);
+    expect(document.title).toBe('Stocka');
+  });
+
+  it('goes from a typed symbol to chart, figures and history', async () => {
+    await lookUp('aapl');
+    expect(textOf(find(page, 'h1'))).toBe('Apple Inc.');
+    expect(textOf(find(page, '[data-testid=price]'))).toBe('273.50');
+    expect(has('.chart-plot canvas')).toBe(true);
+    expect(readList(page)).toMatchObject({ Range: 'Dec 23, 2025 – Dec 23, 2026', 'Market cap': '4.012T' });
+    expect(textOf(find(page, 'app-history-table'))).toContain('262 days in the chart');
+    expect(has('app-welcome')).toBe(false);
+    expect(textOf(find(page, '[data-testid=timing]'))).toMatch(
+      /^From lookup to chart in \d+ ms\. Last frame drawn in \d+\.\d ms\.$/,
+    );
+  });
+
+  it('names the stock and its price in the tab and to screen readers', async () => {
+    await lookUp('MSFT');
+    expect(document.title).toBe('MSFT 486.20 ▼ 0.78% · Stocka');
+    expect(textOf(find(page, '[role=status]'))).toBe('Microsoft Corporation, 486.20 USD');
+  });
+
+  it('lets the table follow another time frame', async () => {
+    await lookUp('AAPL');
+    find(page, 'button', '5 days').click();
+    await update();
+    expect(location.search).toBe('?symbol=AAPL&range=5d');
+    expect(textOf(find(page, 'app-history-table'))).toContain('65 bars in the chart');
+  });
+
+  it('shows that it is busy, but leaves the previous stock in place', async () => {
+    await lookUp('AAPL');
+    const release = server.hold(chartUrl('MSFT', '1y'));
+    await lookUp('MSFT');
+    const quotePage = find(page, 'app-quote-page');
+    expect(quotePage.getAttribute('aria-busy')).toBe('true');
+    expect(textOf(find(page, 'h1'))).toBe('Apple Inc.');
+    release();
+    await update();
+    expect(quotePage.getAttribute('aria-busy')).toBe('false');
+    expect(textOf(find(page, 'h1'))).toBe('Microsoft Corporation');
+  });
+
+  it('suggests other symbols for an unknown one, and follows the suggestion', async () => {
+    server.matches('apple', [{ symbol: 'AAPL', name: 'Apple Inc.', exchange: '', type: 'EQUITY' }]);
+    await lookUp('apple');
+    expect(textOf(find(page, '[role=alert]'))).toContain('Nothing found for APPLE');
+    expect(has('app-quote-page')).toBe(false);
+    expect(() => find(page, 'button', 'Try again')).toThrow();
+    find(page, '.examples a', 'AAPL Apple Inc.').click();
+    await update();
+    expect(textOf(find(page, 'h1'))).toBe('Apple Inc.');
+  });
+
+  it('recovers from a failure with one click', async () => {
+    server.fail(chartUrl('AAPL', '1y'));
+    await lookUp('AAPL');
+    expect(textOf(find(page, '[role=alert] h1'))).toBe('Could not load AAPL');
+    expect(textOf(find(page, '[role=alert] p'))).toBe('Message for upstream.');
+    server.stock();
+    find(page, 'button', 'Try again').click();
+    await update();
+    expect(textOf(find(page, 'h1'))).toBe('Apple Inc.');
+    expect(has('[role=alert]')).toBe(false);
+  });
+
+  it('writes a symbol into the page as text, never as HTML', async () => {
+    await open('/?symbol=' + encodeURIComponent('<img src=x onerror=alert(1)>'));
+    expect(textOf(find(page, 'h1'))).toBe('Nothing found for <IMG SRC=X ONERROR=ALERT(1)>');
+    expect(has('main img')).toBe(false);
+  });
+
+  it('opens links and leads back to the start', async () => {
+    await open('/?symbol=MSFT&range=max');
+    expect(textOf(find(page, 'h1'))).toBe('Microsoft Corporation');
+    expect(find(page, 'button', 'Full history').getAttribute('aria-pressed')).toBe('true');
+    await open('/');
+    expect(textOf(find(page, 'h1'))).toBe('Look up a stock');
+    expect(document.title).toBe('Stocka');
+  });
+
+  it('keeps the rest of the page when one time frame is missing', async () => {
+    server.fail(chartUrl('AAPL', '1d'), 'not_found', 404);
+    await open('/?symbol=AAPL&range=1d');
+    expect(textOf(find(page, '[data-testid=price]'))).toBe('273.50');
+    find(page, 'button', 'Show one year').click();
+    await update();
+    expect(readList(page)['Range']).toBe('Dec 23, 2025 – Dec 23, 2026');
+  });
+});

@@ -1,6 +1,13 @@
 import { DATASETS } from '../../../shared/api';
-import { at, weekdays } from '../../testing/sample-bars';
-import { TIME_FRAMES, datasetFor, parseTimeFrame, viewportFor } from './time-frame';
+import { at, tradingMinutes, weekdays } from '../../testing/sample-bars';
+import {
+  TIME_FRAMES,
+  datasetFor,
+  isDaily,
+  parseTimeFrame,
+  viewportFor,
+  withRestOfDay,
+} from './time-frame';
 import type { TimeFrame } from './time-frame';
 
 const times = Float64Array.from(weekdays('2016-01-04', '2026-12-23'));
@@ -53,6 +60,11 @@ describe('time frames', () => {
     expect(new Set(['6m', 'ytd', '1y'].map((frame) => datasetFor(frame as TimeFrame)))).toEqual(new Set(['1y']));
   });
 
+  it('knows which views are windows on the daily bars', () => {
+    const daily = TIME_FRAMES.filter(({ id }) => isDaily(id)).map(({ id }) => id);
+    expect(daily).toEqual(['6m', 'ytd', '1y', '5y', 'max']);
+  });
+
   it('only asks for datasets that the server knows', () => {
     for (const { id } of TIME_FRAMES) expect(DATASETS).toContain(datasetFor(id));
   });
@@ -65,5 +77,34 @@ describe('time frames', () => {
     [null, '1y'],
   ])('reads %j from the address bar as %s', (value, expected) => {
     expect(parseTimeFrame(value)).toBe(expected);
+  });
+});
+
+describe('withRestOfDay', () => {
+  // 9:30 to 16:00 in New York, in real UTC seconds.
+  const session = { start: at('2026-12-23 14:30'), end: at('2026-12-23 21:00') };
+  const morning = Float64Array.from(tradingMinutes(['2026-12-23'], 1).slice(0, 60));
+
+  it('reserves the minutes until the market closes', () => {
+    const day = withRestOfDay(morning, session, session.start + 3_600);
+    expect(day).toHaveLength(390);
+    expect(day.slice(0, 60)).toEqual(morning);
+    expect(day[60] - day[59]).toBe(60);
+    expect(day.at(-1)).toBe(at('2026-12-23 15:59'));
+  });
+
+  it.each([
+    ['after the close', session.end],
+    ['before the opening, when the bars are from the day before', session.start - 1],
+  ])('changes nothing %s', (_, now) => {
+    expect(withRestOfDay(morning, session, now)).toBe(morning);
+  });
+
+  it('changes nothing without a session, without bars, or in the last minute', () => {
+    const full = Float64Array.from(tradingMinutes(['2026-12-23'], 1));
+    const none = new Float64Array();
+    expect(withRestOfDay(morning, null, session.start)).toBe(morning);
+    expect(withRestOfDay(none, session, session.start)).toBe(none);
+    expect(withRestOfDay(full, session, session.end - 1)).toBe(full);
   });
 });

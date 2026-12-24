@@ -1,0 +1,142 @@
+import { encodeBars } from '../../shared/bars';
+import type { Bars } from '../../shared/bars';
+import type {
+  ChartResponse,
+  Dataset,
+  ErrorCode,
+  ErrorResponse,
+  Quote,
+  QuoteDetails,
+  SearchMatch,
+} from '../../shared/api';
+import { at, barsAt, tradingMinutes, weekdays } from './sample-bars';
+
+const HISTORY = weekdays('2016-01-04', '2026-12-23');
+const DAYS: Record<Dataset, readonly number[]> = {
+  '1d': tradingMinutes(['2026-12-23'], 5),
+  '5d': tradingMinutes(['2026-12-17', '2026-12-18', '2026-12-21', '2026-12-22', '2026-12-23'], 30),
+  '1mo': weekdays('2026-11-23', '2026-12-23'),
+  '1y': weekdays('2025-12-23', '2026-12-23'),
+  max: HISTORY,
+};
+
+export function sampleQuote(quote: Partial<Quote> = {}): Quote {
+  return {
+    symbol: 'AAPL',
+    name: 'Apple Inc.',
+    exchange: 'NasdaqGS',
+    currency: 'USD',
+    type: 'EQUITY',
+    decimals: 2,
+    price: 273.5,
+    previousClose: 270,
+    open: 271,
+    dayHigh: 275,
+    dayLow: 269,
+    volume: 59_554_756,
+    yearHigh: 300,
+    yearLow: 200,
+    time: at('2026-12-23 16:00'),
+    zone: 'EST',
+    session: null,
+    ...quote,
+  };
+}
+
+export function sampleDetails(details: Partial<QuoteDetails> = {}): QuoteDetails {
+  return {
+    bid: 273.4,
+    ask: 273.6,
+    marketCap: 4_012_345_000_000,
+    averageVolume: 48_210_000,
+    peRatio: 36.62,
+    eps: 7.47,
+    beta: 1.107,
+    dividendRate: 1.04,
+    dividendYield: 0.0038,
+    targetPrice: 287.71,
+    earningsDate: at('2027-01-28'),
+    exDividendDate: at('2026-11-09'),
+    sector: 'Technology',
+    industry: 'Consumer Electronics',
+    ...details,
+  };
+}
+
+type Answer = () => Response | Promise<Response>;
+
+/** Answers `fetch` in place of the API server, in the same format. */
+export class FakeServer {
+  /** Every URL that was asked for, in order. */
+  readonly requests: string[] = [];
+  readonly #answers = new Map<string, Answer>();
+
+  constructor() {
+    vi.stubGlobal('fetch', async (url: string) => {
+      this.requests.push(url);
+      const answer = this.#answers.get(url);
+      return answer ? answer() : failure('not_found', 404);
+    });
+  }
+
+  countOf(url: string): number {
+    return this.requests.filter((request) => request === url).length;
+  }
+
+  /** Publishes a stock with prices in every time frame and all details. */
+  stock(quote: Partial<Quote> = {}, details = sampleDetails()): void {
+    const full = sampleQuote(quote);
+    for (const [dataset, times] of Object.entries(DAYS)) {
+      this.chart(full, dataset as Dataset, barsAt(times));
+    }
+    this.answer(`/api/details/${encodeURIComponent(full.symbol)}`, details);
+  }
+
+  chart(quote: Quote, dataset: Dataset, bars: Bars): void {
+    const body: ChartResponse = { quote, bars: encodeBars(bars, 60, 10 ** quote.decimals) };
+    this.answer(chartUrl(quote.symbol, dataset), body);
+  }
+
+  matches(text: string, matches: readonly SearchMatch[]): void {
+    this.answer(`/api/search?q=${encodeURIComponent(text)}`, matches);
+  }
+
+  answer(url: string, body: unknown): void {
+    this.#answers.set(url, () => Response.json(body));
+  }
+
+  fail(url: string, code: ErrorCode = 'upstream', status = 502): void {
+    this.#answers.set(url, () => failure(code, status));
+  }
+
+  /** Any other way to answer, or not to answer at all. */
+  use(url: string, answer: Answer): void {
+    this.#answers.set(url, answer);
+  }
+
+  /** Keeps an answer back until the returned function is called. */
+  hold(url: string): () => void {
+    const answer = this.#answers.get(url)!;
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    this.#answers.set(url, async () => {
+      await released;
+      return answer();
+    });
+    return release;
+  }
+}
+
+export function chartUrl(symbol: string, dataset: Dataset): string {
+  return `/api/chart/${encodeURIComponent(symbol)}?range=${dataset}`;
+}
+
+function failure(code: ErrorCode, status: number): Response {
+  const body: ErrorResponse = { error: { code, message: `Message for ${code}.` } };
+  return Response.json(body, { status });
+}
+
+/** Lets everything happen that does not wait for a timer or for a held answer. */
+export async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve));
+}
