@@ -139,6 +139,16 @@ describe('rate limiting', () => {
     expect((await get('/api/chart/AAPL')).status).toBe(200);
   });
 
+  it('keeps the charts when Yahoo only refuses the key figures', async () => {
+    yahoo.refuseSessions();
+    expect((await get('/api/details/AAPL')).status).toBe(429);
+    expect((await get('/api/chart/AAPL')).status).toBe(200);
+    expect((await get('/api/search?q=apple')).status).toBe(200);
+    // It does not insist either.
+    expect((await get('/api/details/MSFT')).status).toBe(429);
+    expect(upstream('getcrumb')).toHaveLength(1);
+  });
+
   it('keeps serving what it already has', async () => {
     await get('/api/chart/AAPL');
     await get('/api/chart/E429');

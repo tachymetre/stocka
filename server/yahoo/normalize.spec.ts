@@ -118,6 +118,16 @@ describe('normalizeChart', () => {
     expect([open[0], high[0], low[0], close[0], volume[0]]).toEqual([11, 11, 11, 11, 0]);
   });
 
+  it.each([
+    [273.5499877, 2, 2, 273.55],
+    [1.17821, 4, 4, 1.1782],
+    [0.35, 2, 4, 0.35],
+    [0.000008123, 2, 8, 0.00000812],
+  ])('shows a price of %d (hint: %d) with %d decimals', (price, priceHint, decimals, rounded) => {
+    const { quote } = normalizeChart(yahooChart({ meta: { regularMarketPrice: price, priceHint } }));
+    expect(quote).toMatchObject({ decimals, price: rounded });
+  });
+
   it('keeps enough decimals for tiny split-adjusted prices', () => {
     const { bars } = normalizeChart(
       yahooChart({ quote: { open: [0.0381, 0.0379, 12], high: [0.0385, 0.0384, 12.8], low: [0.0378, 0.0377, 11.9], close: [0.0383, 0.0378, 12.5] } }),

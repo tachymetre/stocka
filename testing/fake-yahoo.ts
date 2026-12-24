@@ -311,12 +311,15 @@ export interface FakeYahoo {
   readonly requests: string[];
   /** Makes the current crumb invalid, as happens after a while with the real one. */
   expireCrumb(): void;
+  /** From now on nobody gets a crumb, which is how Yahoo treats clients it does not trust. */
+  refuseSessions(): void;
 }
 
 export function createFakeYahoo(): FakeYahoo {
   const requests: string[] = [];
   const failedOnce = new Set<string>();
   let crumbNumber = 1;
+  let isRefusing = false;
 
   const json = (response: ServerResponse, status: number, body: unknown, headers = {}) => {
     response.writeHead(status, { 'content-type': 'application/json', ...headers });
@@ -353,7 +356,8 @@ export function createFakeYahoo(): FakeYahoo {
     if (url.pathname === '/') {
       response.writeHead(404, { 'set-cookie': ['A3=fake-session; Path=/; Secure', 'A1=other; Path=/'] }).end();
     } else if (url.pathname === '/v1/test/getcrumb') {
-      if (request.headers.cookie?.includes('A3=fake-session')) response.end(`crumb/${crumbNumber}`);
+      if (isRefusing) response.writeHead(429).end('Too Many Requests');
+      else if (request.headers.cookie?.includes('A3=fake-session')) response.end(`crumb/${crumbNumber}`);
       else response.writeHead(401).end('');
     } else if (url.pathname === '/v1/finance/search') {
       json(response, 200, search(url.searchParams.get('q') ?? ''));
@@ -383,5 +387,6 @@ export function createFakeYahoo(): FakeYahoo {
     server: createServer(handle),
     requests,
     expireCrumb: () => void crumbNumber++,
+    refuseSessions: () => void (isRefusing = true),
   };
 }
