@@ -20,7 +20,9 @@
     "test": "concurrently --group \"npm:typecheck\" \"npm:test:server\" \"npm:test:web\"",
     "test:web": "ng test --watch=false",
     "test:server": "vitest run",
-    "typecheck": "tsc -p server"
+    "typecheck": "tsc -p server && tsc -p e2e",
+    "e2e": "playwright test",
+    "e2e:ui": "playwright test --ui"
   },
   "dependencies": {
     "@angular/common": "^22.3.4",

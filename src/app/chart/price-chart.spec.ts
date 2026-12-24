@@ -85,7 +85,7 @@ describe('PriceChart', () => {
     const events: string[] = [];
     page.componentInstance.frameLikely.subscribe((id) => events.push(`likely ${id}`));
     page.componentInstance.frame.subscribe((id) => events.push(`chosen ${id}`));
-    const button = find(page, 'button', '5 days');
+    const button = find(page, 'button', '5D');
     button.dispatchEvent(new PointerEvent('pointerenter'));
     button.click();
     expect(events).toEqual(['likely 5d', 'chosen 5d']);

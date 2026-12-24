@@ -1,0 +1,293 @@
+import { expect, test } from './stocka';
+
+test.beforeEach(async ({ page, stocka }) => {
+  const history = page.waitForResponse('**/api/chart/AAPL?range=max');
+  await stocka.open('/?symbol=AAPL');
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  await history;
+});
+
+test.describe('time frames', () => {
+  const FRAMES = [
+    ['1D', '1d', 'Dec 23, 2026, 9:30 AM – 3:59 PM'],
+    ['5D', '5d', 'Dec 17, 2026 – Dec 23, 2026'],
+    ['1M', '1m', 'Nov 24, 2026 – Dec 23, 2026'],
+    ['6M', '6m', 'Jun 23, 2026 – Dec 23, 2026'],
+    ['YTD', 'ytd', 'Jan 1, 2026 – Dec 23, 2026'],
+    ['5Y', '5y', 'Dec 23, 2021 – Dec 23, 2026'],
+    ['Max', 'max', 'Dec 12, 1980 – Dec 23, 2026'],
+  ] as const;
+
+  for (const [name, id, range] of FRAMES) {
+    test(`${name}`, async ({ page, stocka }) => {
+      const before = await stocka.fingerprint();
+      await stocka.button(name).click();
+      await expect(stocka.value('Range')).toHaveText(range);
+      await expect(stocka.button(name)).toHaveAttribute('aria-pressed', 'true');
+      await expect(stocka.button('1Y')).toHaveAttribute('aria-pressed', 'false');
+      await expect(page).toHaveURL(`/?symbol=AAPL&range=${id}`);
+      expect(await stocka.fingerprint()).not.toBe(before);
+      expect(await stocka.isDrawn()).toBe(true);
+
+      await stocka.button('1Y').click();
+      await expect(page).toHaveURL('/?symbol=AAPL');
+      await expect.poll(() => stocka.fingerprint()).toBe(before);
+    });
+  }
+
+  test('from six months up they need no request, not even a connection', async ({ context, stocka }) => {
+    await context.setOffline(true);
+    for (const [name, , range] of FRAMES.slice(3)) {
+      await stocka.button(name).click();
+      await expect(stocka.value('Range')).toHaveText(range);
+    }
+  });
+});
+
+test.describe('zooming', () => {
+  test('the wheel zooms in and out around the pointer', async ({ page, stocka }) => {
+    const year = await stocka.range();
+    const { x, y } = await stocka.pointOnChart(0.3);
+    await page.mouse.move(x, y);
+    const day = await stocka.value('Date').innerText();
+    await page.mouse.wheel(0, -500);
+    // The same day is still under the pointer.
+    await page.mouse.move(x + 1, y);
+    await page.mouse.move(x, y);
+    await expect(stocka.value('Date')).toHaveText(day);
+    await page.mouse.move(0, 0);
+    const closer = await stocka.range();
+    expect(closer.days / year.days).toBeCloseTo(Math.exp(-1), 1);
+    expect(closer.from > year.from && closer.to < year.to).toBe(true);
+
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 500);
+    await page.mouse.move(0, 0);
+    await expect.poll(() => stocka.range()).toEqual(year);
+  });
+
+  test('zooming out goes on into the past, until there is nothing more', async ({ page, stocka }) => {
+    const { x, y } = await stocka.pointOnChart(0.5);
+    await page.mouse.move(x, y);
+    for (let i = 0; i < 5; i++) await page.mouse.wheel(0, 600);
+    // The page only scrolls once the chart cannot zoom out any further.
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+    await page.mouse.move(0, 0);
+    await expect(stocka.value('Range')).toHaveText('Dec 12, 1980 – Dec 23, 2026');
+  });
+
+  test('the buttons keep the newest day in place', async ({ stocka }) => {
+    const year = await stocka.range();
+    await stocka.button('Zoom in').click();
+    await stocka.button('Zoom in').click();
+    await expect.poll(async () => (await stocka.range()).days).toBeLessThan(year.days / 2);
+    expect((await stocka.range()).to).toEqual(year.to);
+
+    await stocka.button('Zoom out').click();
+    await stocka.button('Zoom out').click();
+    await stocka.button('Zoom out').click();
+    await expect.poll(async () => (await stocka.range()).days).toBeGreaterThan(year.days);
+    expect((await stocka.range()).to).toEqual(year.to);
+
+    await stocka.button('Reset').click();
+    await expect.poll(() => stocka.range()).toEqual(year);
+  });
+
+  test('it stops at eight days', async ({ stocka }) => {
+    for (let i = 0; i < 12; i++) await stocka.button('Zoom in').click();
+    await expect(stocka.value('Range')).toHaveText('Dec 14, 2026 – Dec 23, 2026');
+    await expect(stocka.page.getByText('8 days in the chart')).toBeVisible();
+  });
+
+  test('a double click goes back to where it started', async ({ page, stocka }) => {
+    const before = await stocka.fingerprint();
+    await stocka.button('Zoom in').click();
+    await expect.poll(() => stocka.fingerprint()).not.toBe(before);
+    const { x, y } = await stocka.pointOnChart(0.5);
+    await page.mouse.dblclick(x, y);
+    await page.mouse.move(0, 0);
+    await expect.poll(() => stocka.fingerprint()).toBe(before);
+  });
+
+  test('highs and lows are those of the visible days', async ({ stocka }) => {
+    await expect(stocka.value('High')).toHaveText('313.62');
+    for (let i = 0; i < 12; i++) await stocka.button('Zoom in').click();
+    await expect(stocka.page.getByText('8 days in the chart')).toBeVisible();
+    // The table lists the same eight days: compare with those.
+    const column = async (index: number) =>
+      (await stocka.history.locator(`tbody tr:not(.spacer) td:nth-of-type(${index})`).allInnerTexts()).map(Number);
+    const highest = Math.max(...(await column(2)));
+    const lowest = Math.min(...(await column(3)));
+    await expect(stocka.value('High')).toHaveText(highest.toFixed(2));
+    await expect(stocka.value('Low')).toHaveText(lowest.toFixed(2));
+  });
+});
+
+test.describe('moving through time', () => {
+  test('dragging pulls older days into view', async ({ page, stocka }) => {
+    const year = await stocka.range();
+    const start = await stocka.pointOnChart(0.3);
+    const end = await stocka.pointOnChart(0.7);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 8 });
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    const older = await stocka.range();
+    expect(older.to < year.to && older.from < year.from).toBe(true);
+    // Give or take a weekend.
+    expect(Math.abs(older.days - year.days)).toBeLessThan(5);
+  });
+
+  test('the strip shows the whole history and moves the window', async ({ page, stocka }) => {
+    const box = (await stocka.strip.boundingBox())!;
+    const middle = box.y + box.height / 2;
+    // A click centres the window there: half of 46 years is about 2003.
+    await page.mouse.click(box.x + box.width / 2, middle);
+    await page.mouse.move(0, 0);
+    await expect.poll(async () => (await stocka.range()).from.getFullYear()).toBeGreaterThan(2001);
+    const there = await stocka.range();
+    expect(there.to.getFullYear()).toBeLessThan(2006);
+    expect(Math.abs(there.days - 365)).toBeLessThan(5);
+
+    // Drawing a window selects exactly that.
+    await page.mouse.move(box.x + box.width * 0.1, middle);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.3, middle, { steps: 5 });
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    await expect.poll(async () => (await stocka.range()).days).toBeGreaterThan(8 * 365);
+    const drawn = await stocka.range();
+    expect(drawn.from.getFullYear()).toBe(1985);
+    expect(drawn.to.getFullYear()).toBe(1994);
+
+    // Its edge can be moved.
+    await page.mouse.move(box.x + box.width * 0.3, middle);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width, middle, { steps: 5 });
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    await expect.poll(async () => (await stocka.range()).to.getFullYear()).toBe(2026);
+    expect((await stocka.range()).from.getFullYear()).toBe(1985);
+  });
+});
+
+test.describe('reading values', () => {
+  test('the pointer reads the day below it', async ({ page, stocka }) => {
+    const { x, y } = await stocka.pointOnChart(0.5);
+    await page.mouse.move(x, y);
+    await expect(stocka.value('Date')).toHaveText(/\w{3} \d+, 2026/);
+    const [open, high, low, close] = await Promise.all(
+      ['Open', 'High', 'Low', 'Close'].map(async (label) =>
+        Number(await stocka.page.locator('.chart-readout > div').filter({ hasText: label }).locator('dd').innerText()),
+      ),
+    );
+    expect(high).toBeGreaterThanOrEqual(Math.max(open, close));
+    expect(low).toBeLessThanOrEqual(Math.min(open, close));
+    await expect(page.locator('.chart-readout')).toContainText(/Volume\s*[\d.]+M/);
+
+    await page.mouse.move(0, 0);
+    await expect(stocka.value('Range')).toBeVisible();
+    await expect(stocka.value('Date')).toHaveCount(0);
+  });
+
+  test('the keyboard can do everything the mouse can', async ({ page, stocka }) => {
+    const year = await stocka.range();
+    await stocka.chart.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(stocka.value('Date')).toHaveText('Dec 23, 2026');
+    await page.keyboard.press('ArrowLeft');
+    await expect(stocka.value('Date')).toHaveText('Dec 22, 2026');
+    await expect(stocka.chart).toHaveAttribute('aria-valuetext', /^Date Dec 22, 2026, Open [\d.]+, High/);
+    await page.keyboard.press('Home');
+    await expect(stocka.value('Date')).toHaveText('Dec 12, 1980');
+    await page.keyboard.press('End');
+    await expect(stocka.value('Date')).toHaveText('Dec 23, 2026');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => stocka.range()).toEqual(year);
+
+    await page.keyboard.press('+');
+    await expect.poll(async () => (await stocka.range()).days).toBeLessThan(year.days);
+    await page.keyboard.press('-');
+    await page.keyboard.press('-');
+    await expect.poll(async () => (await stocka.range()).days).toBeGreaterThan(year.days);
+    await page.keyboard.press('0');
+    await expect.poll(() => stocka.range()).toEqual(year);
+  });
+
+  test('candles instead of a line', async ({ stocka }) => {
+    expect(await stocka.hasColor('#00a888')).toBe(false);
+    await stocka.button('Candles').click();
+    await expect(stocka.button('Candles')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => stocka.hasColor('#00a888')).toBe(true);
+    expect(await stocka.hasColor('#d63031')).toBe(true);
+
+    // The choice stays for the next stock.
+    await stocka.lookUp('MSFT');
+    await stocka.expectQuote('Microsoft Corporation', '486.21');
+    expect(await stocka.hasColor('#00a888')).toBe(true);
+  });
+});
+
+test.describe('the table below', () => {
+  test('lists the days that the chart shows', async ({ page, stocka }) => {
+    await expect(page.getByText('262 days in the chart')).toBeVisible();
+    await stocka.button('Zoom in').click();
+    await expect(page.getByText('164 days in the chart')).toBeVisible();
+    await stocka.button('Max').click();
+    await expect(page.getByText('12,009 days in the chart')).toBeVisible();
+  });
+
+  test('scrolls through 12,009 days with only a few rows', async ({ page, stocka }) => {
+    await stocka.button('Max').click();
+    await expect(page.getByText('12,009 days in the chart')).toBeVisible();
+    await expect(stocka.history.getByRole('rowheader').first()).toHaveText('Dec 23, 2026');
+    await stocka.history.scrollIntoViewIfNeeded();
+    await stocka.history.evaluate((element) => (element.scrollTop = element.scrollHeight));
+    await expect(stocka.history.getByRole('rowheader').last()).toHaveText('Dec 12, 1980');
+    await expect(stocka.history.getByRole('rowheader').last()).toBeInViewport();
+    expect(await stocka.history.locator('tr').count()).toBeLessThan(40);
+
+    // Another time frame starts at the top again.
+    await stocka.button('6M').click();
+    await stocka.history.scrollIntoViewIfNeeded();
+    await expect(stocka.history.getByRole('rowheader').first()).toHaveText('Dec 23, 2026');
+    await expect(stocka.history.getByRole('rowheader').first()).toBeInViewport();
+  });
+});
+
+test.describe('the picture', () => {
+  const size = (element: Element) => {
+    const canvas = element as HTMLCanvasElement;
+    return { drawn: canvas.width, needed: Math.round(canvas.clientWidth * devicePixelRatio) };
+  };
+
+  test('stays sharp when the window changes its size', async ({ page, stocka }) => {
+    const canvas = stocka.chart.locator('canvas').first();
+    const before = await canvas.evaluate(size);
+    expect(before.drawn).toBe(before.needed);
+    await page.setViewportSize({ width: 700, height: 800 });
+    await expect.poll(async () => (await canvas.evaluate(size)).drawn).toBeLessThan(before.drawn);
+    const after = await canvas.evaluate(size);
+    expect(after.drawn).toBe(after.needed);
+    expect(await stocka.isDrawn()).toBe(true);
+  });
+
+  test('follows the system into dark mode', async ({ page, stocka }) => {
+    expect(await stocka.hasColor('#ffffff')).toBe(true);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(() => stocka.hasColor('#191919')).toBe(true);
+    expect(await stocka.hasColor('#ffffff')).toBe(false);
+    expect(await stocka.hasColor('#5aa2f0')).toBe(true);
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(11, 11, 11)');
+  });
+
+  test.describe('on a high-resolution screen', () => {
+    test.use({ deviceScaleFactor: 2 });
+
+    test('uses every pixel', async ({ stocka }) => {
+      const { drawn, needed } = await stocka.chart.locator('canvas').first().evaluate(size);
+      expect(drawn).toBe(needed);
+    });
+  });
+});

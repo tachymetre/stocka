@@ -67,7 +67,7 @@ interface Reading {
           <button
             type="button"
             [attr.aria-pressed]="option.id === frame()"
-            [attr.aria-label]="option.name"
+            [title]="option.name"
             (click)="frame.set(option.id)"
             (pointerenter)="frameLikely.emit(option.id)"
             (focus)="frameLikely.emit(option.id)"
