@@ -26,10 +26,17 @@ async function check(name: string, run: () => Promise<string>): Promise<void> {
   } catch (error) {
     mark = '✗';
     failures++;
-    result = error instanceof Error ? `${error.message}${error.cause ? ` (${error.cause})` : ''}` : String(error);
+    result = explain(error);
   }
   const milliseconds = `${Math.round(performance.now() - startedAt)} ms`;
   console.log(`${mark} ${name.padEnd(22)} ${milliseconds.padStart(8)}  ${result}`);
+}
+
+/** The message together with everything that led to it, down to the network error. */
+function explain(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const reason = error instanceof AggregateError ? error.errors[0] : error.cause;
+  return [error.message, reason && explain(reason)].filter(Boolean).join(' < ');
 }
 
 function expect(condition: boolean, message: string): void {
