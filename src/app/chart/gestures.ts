@@ -95,9 +95,16 @@ export function trackGestures(
     { signal },
   );
 
-  for (const type of ['pointerup', 'pointercancel'] as const) {
-    element.addEventListener(type, (event) => pressed.delete(event.pointerId), { signal });
-  }
+  element.addEventListener('pointerup', (event) => pressed.delete(event.pointerId), { signal });
+  element.addEventListener(
+    'pointercancel',
+    (event) => {
+      // The browser scrolls the page instead, so the finger was not pointing at anything.
+      pressed.delete(event.pointerId);
+      target.pointAt(null);
+    },
+    { signal },
+  );
   element.addEventListener(
     'pointerleave',
     // Lifting a finger counts as leaving, but what it pointed at should stay readable.

@@ -142,6 +142,14 @@ describe('touch', () => {
     expect(target.pointAt).toHaveBeenLastCalledWith(null);
   });
 
+  it('stops pointing when the browser takes over to scroll the page', () => {
+    pointer('down', 300, 60, { pointerType: 'touch' });
+    pointer('cancel', 300, 60, { pointerType: 'touch' });
+    expect(target.pointAt).toHaveBeenLastCalledWith(null);
+    pointer('move', 340, 60, { pointerType: 'touch' });
+    expect(target.dragBy).not.toHaveBeenCalled();
+  });
+
   it('moves the crosshair instead when there is nothing to drag', () => {
     target.dragBy.mockReturnValue(false);
     pointer('down', 300, 60, touch);

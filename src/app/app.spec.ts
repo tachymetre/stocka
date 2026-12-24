@@ -76,7 +76,7 @@ describe('App', () => {
 
   it('lets the table follow another time frame', async () => {
     await lookUp('AAPL');
-    find(page, 'button', '5 days').click();
+    find(page, 'button', '5D').click();
     await update();
     expect(location.search).toBe('?symbol=AAPL&range=5d');
     expect(textOf(find(page, 'app-history-table'))).toContain('65 bars in the chart');
@@ -127,7 +127,7 @@ describe('App', () => {
   it('opens links and leads back to the start', async () => {
     await open('/?symbol=MSFT&range=max');
     expect(textOf(find(page, 'h1'))).toBe('Microsoft Corporation');
-    expect(find(page, 'button', 'Full history').getAttribute('aria-pressed')).toBe('true');
+    expect(find(page, 'button', 'Max').getAttribute('aria-pressed')).toBe('true');
     await open('/');
     expect(textOf(find(page, 'h1'))).toBe('Look up a stock');
     expect(document.title).toBe('Stocka');

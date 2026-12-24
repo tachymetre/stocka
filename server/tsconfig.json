@@ -13,6 +13,6 @@
     "verbatimModuleSyntax": true
   },
   "files": [],
-  "include": ["**/*.ts", "../shared/**/*.ts", "../testing/**/*.ts", "../e2e/**/*.ts", "../*.config.ts"],
+  "include": ["**/*.ts", "../shared/**/*.ts", "../testing/**/*.ts", "../vitest.config.ts"],
   "references": []
 }

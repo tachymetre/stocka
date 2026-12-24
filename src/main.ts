@@ -25,11 +25,12 @@ bootstrapApplication(App, {
   .then(() => {
     delete document.documentElement.dataset['view'];
     const field = searchField();
-    if (!field) return;
-    if (hadFocus) field.focus();
-    if (typed) {
+    if (field && hadFocus) field.focus();
+    if (field && typed) {
       field.value = typed;
       field.dispatchEvent(new Event('input'));
     }
+    // Shows up in the browser's profiler, and tells the end-to-end tests when to start.
+    performance.mark('interactive');
   })
   .catch((error: unknown) => console.error(error));

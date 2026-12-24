@@ -1,6 +1,7 @@
 import { Component, computed, effect, input, signal } from '@angular/core';
 import type { Excerpt } from '../chart/price-chart';
 import { changeAt } from '../chart/summary';
+import { visibleBars } from '../chart/viewport';
 import { download, toCsv } from '../shared/csv';
 import type { Cell } from '../shared/csv';
 import {
@@ -82,9 +83,7 @@ export class HistoryTable {
   readonly #range = computed(() => {
     const excerpt = this.excerpt();
     if (!excerpt) return { first: 0, end: 0 };
-    const { from, to } = excerpt.view;
-    const bars = excerpt.chart.data.bars.close.length;
-    return { first: Math.min(Math.floor(from), bars), end: Math.min(Math.ceil(to), bars) };
+    return visibleBars(excerpt.view, excerpt.chart.data.bars.close.length);
   });
   protected readonly count = computed(() => this.#range().end - this.#range().first);
   protected readonly countText = computed(() => {

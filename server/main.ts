@@ -12,6 +12,7 @@ const site = fileURLToPath(new URL('../dist/stocka/browser', import.meta.url));
 const yahoo = new YahooClient({
   queryUrl: process.env['YAHOO_QUERY_URL'],
   cookieUrl: process.env['YAHOO_COOKIE_URL'],
+  timeoutMs: Number(process.env['YAHOO_TIMEOUT_MS']) || undefined,
 });
 
 const server = createServer(createApp(new Market(yahoo), loadAssets(site)));

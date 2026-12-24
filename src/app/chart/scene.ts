@@ -1,5 +1,6 @@
 import type { ChartData, ChartStyle } from './chart-data';
 import type { Theme } from './theme';
+import { visibleBars } from './viewport';
 import type { Viewport } from './viewport';
 
 /** Heights in CSS pixels. */
@@ -45,15 +46,14 @@ export interface Scene extends SceneInput {
 export function createScene(input: SceneInput): Scene {
   const { data, view, style, ratio, width, height, axisWidth } = input;
   const { bars, reference } = data;
-  const first = Math.max(0, Math.floor(view.from));
-  const last = Math.min(bars.close.length, Math.ceil(view.to));
+  const { first, end } = visibleBars(view, bars.close.length);
   const highs = style === 'candles' ? bars.high : bars.close;
   const lows = style === 'candles' ? bars.low : bars.close;
 
   let high = -Infinity;
   let low = Infinity;
   let maxVolume = 0;
-  for (let i = first; i < last; i++) {
+  for (let i = first; i < end; i++) {
     if (highs[i] > high) high = highs[i];
     if (lows[i] < low) low = lows[i];
     if (bars.volume[i] > maxVolume) maxVolume = bars.volume[i];

@@ -131,8 +131,9 @@ function history(instrument: Instrument): Day[] {
   if (cached) return cached;
 
   const dates: number[] = [];
-  const today = Math.floor((FAKE_NOW + instrument.offset) / DAY) * DAY;
-  for (let date = Date.parse(instrument.since) / 1000; date <= today; date += DAY) {
+  const now = FAKE_NOW + instrument.offset;
+  // In Tokyo it is already tomorrow, but the exchange has not opened yet.
+  for (let date = Date.parse(instrument.since) / 1000; date + instrument.opens < now; date += DAY) {
     const weekday = new Date(date * 1000).getUTCDay();
     if (instrument.weekends || (weekday !== 0 && weekday !== 6)) dates.push(date);
   }

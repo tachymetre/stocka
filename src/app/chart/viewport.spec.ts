@@ -1,5 +1,12 @@
 import * as fc from 'fast-check';
-import { MIN_VISIBLE_BARS, fitViewport, panViewport, sameViewport, zoomViewport } from './viewport';
+import {
+  MIN_VISIBLE_BARS,
+  fitViewport,
+  panViewport,
+  sameViewport,
+  visibleBars,
+  zoomViewport,
+} from './viewport';
 import type { Viewport } from './viewport';
 
 const count = fc.integer({ min: 0, max: 20_000 });
@@ -72,5 +79,40 @@ describe('viewport', () => {
     expect(fitViewport(0, 3, 3)).toEqual({ from: 0, to: 3 });
     expect(zoomViewport({ from: 0, to: 3 }, 0.5, 1, 3)).toEqual({ from: 0, to: 3 });
     expect(zoomViewport({ from: 0, to: 0 }, 0.5, 0, 0)).toEqual({ from: 0, to: 0 });
+  });
+});
+
+describe('visibleBars', () => {
+  it('includes bars that are cut off at the edges', () => {
+    expect(visibleBars({ from: 2.6, to: 7.3 }, 10)).toEqual({ first: 2, end: 8 });
+  });
+
+  it('is not fooled by rounding errors', () => {
+    expect(visibleBars({ from: 1.999999, to: 7.000001 }, 10)).toEqual({ first: 2, end: 7 });
+  });
+
+  it('sees the same bars again after zooming in and out', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 5_000 }),
+        fc.integer({ min: 100, max: 5_000 }),
+        fc.array(fc.double({ min: 0.4, max: 0.99, noNaN: true }), { minLength: 1, maxLength: 5 }),
+        fc.double({ min: 0, max: 1, noNaN: true }),
+        (from, span, factors, fraction) => {
+          const start = { from, to: from + span };
+          const anchor = from + fraction * span;
+          const there = factors.reduce((view, factor) => zoomViewport(view, factor, anchor, 10_000), start);
+          fc.pre(there.to - there.from > MIN_VISIBLE_BARS + 1);
+          const back = factors.reduce((view, factor) => zoomViewport(view, 1 / factor, anchor, 10_000), there);
+          expect(visibleBars(back, 10_000)).toEqual(visibleBars(start, 10_000));
+        },
+      ),
+    );
+  });
+
+  it('ends with the data, not with the day', () => {
+    expect(visibleBars({ from: 3, to: 20 }, 10)).toEqual({ first: 3, end: 10 });
+    expect(visibleBars({ from: 12, to: 20 }, 10)).toEqual({ first: 10, end: 10 });
+    expect(visibleBars({ from: 0, to: 0 }, 0)).toEqual({ first: 0, end: 0 });
   });
 });
