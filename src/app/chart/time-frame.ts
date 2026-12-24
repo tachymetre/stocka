@@ -73,3 +73,30 @@ function monthsBefore(date: Date, months: number): number {
   const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   return Date.UTC(year, month, Math.min(date.getUTCDate(), lastDay)) / 1000;
 }
+
+/** Whether a time frame is a window on the daily bars, and so has a longer history behind it. */
+export function isDaily(frame: TimeFrame): boolean {
+  return datasetFor(frame) === '1y' || datasetFor(frame) === 'max';
+}
+
+/**
+ * Adds the minutes until the market closes, so that a chart of today keeps the
+ * same scale all day and shows how much of it is left.
+ *
+ * `session` and `now` are UTC seconds, `time` has one-minute bars in exchange time.
+ */
+export function withRestOfDay(
+  time: Float64Array,
+  session: { readonly start: number; readonly end: number } | null,
+  now: number,
+): Float64Array {
+  if (!session || time.length === 0 || now < session.start || now >= session.end) return time;
+  const first = time[0];
+  const last = time[time.length - 1];
+  const minutes = Math.round((session.end - session.start - (last - first)) / 60) - 1;
+  if (minutes <= 0) return time;
+  const day = new Float64Array(time.length + minutes);
+  day.set(time);
+  for (let i = 1; i <= minutes; i++) day[time.length - 1 + i] = last + i * 60;
+  return day;
+}

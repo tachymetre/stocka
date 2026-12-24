@@ -57,9 +57,10 @@ export class Navigator {
 
   show(view: Viewport): void {
     this.#view = view;
-    if (this.#count === 0) return;
-    const from = view.from / this.#count;
-    const to = view.to / this.#count;
+    const isEmpty = this.#count === 0;
+    this.#left.hidden = this.#right.hidden = isEmpty;
+    const from = isEmpty ? 0 : view.from / this.#count;
+    const to = isEmpty ? 1 : view.to / this.#count;
     this.#before.style.transform = `scaleX(${from})`;
     this.#after.style.transform = `scaleX(${1 - to})`;
     this.#left.style.transform = `translateX(${from * this.#width}px)`;

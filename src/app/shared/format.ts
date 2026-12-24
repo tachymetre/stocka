@@ -67,3 +67,8 @@ export function formatTime(time: number): string {
 export function formatDateTime(time: number): string {
   return `${formatDate(time)}, ${formatTime(time)}`;
 }
+
+/** Names a bar: `Dec 23, 12:58 PM` on an intraday chart, or else `Dec 23, 2026`. */
+export function formatBarTime(time: number, intraday: boolean): string {
+  return intraday ? `${formatDay(time)}, ${formatTime(time)}` : formatDate(time);
+}

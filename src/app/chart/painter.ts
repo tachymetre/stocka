@@ -1,4 +1,4 @@
-import { formatCompact, formatDate, formatDay, formatPrice, formatTime } from '../shared/format';
+import { formatBarTime, formatCompact, formatPrice } from '../shared/format';
 import { bucketSize, decimate } from './decimate';
 import { niceFloor, priceTicks } from './price-axis';
 import { priceAt, xOf, yOf } from './scene';
@@ -84,7 +84,7 @@ function drawGrid(context: Context, scene: Scene, axis: TimeAxis): void {
   const labelY = (volumeBottom + height) / 2;
   for (const { index, label, major } of times) {
     const x = xOf(scene, index);
-    if (x < 16 * ratio || x > plotWidth) continue;
+    if (x < 20 * ratio || x > plotWidth) continue;
     context.fillStyle = major ? theme.ink : theme.muted;
     context.fillText(label, x, labelY);
   }
@@ -206,10 +206,15 @@ function drawVolumeLabel(context: Context, scene: Scene): void {
 
 function drawReference(context: Context, scene: Scene): void {
   const { theme, ratio, plotWidth } = scene;
-  const { reference } = scene.data;
+  const { reference, decimals } = scene.data;
   if (reference === null) return;
   const line = Math.max(1, Math.floor(ratio));
   const y = Math.round(yOf(scene, reference)) + line / 2;
+  // Above the line, or below it when that would be outside.
+  const labelY = y + (y > 2 * FONT_SIZE * ratio ? -1 : 1) * FONT_SIZE * ratio;
+  context.fillStyle = theme.muted;
+  context.textAlign = 'left';
+  context.fillText(`Previous close ${formatPrice(reference, decimals)}`, LABEL_GAP * ratio, labelY);
   context.strokeStyle = theme.muted;
   context.lineWidth = line;
   context.setLineDash([4 * ratio, 4 * ratio]);
@@ -281,8 +286,7 @@ export function drawCursor(context: Context, scene: Scene, cursor: Cursor | null
     context.stroke();
   }
 
-  const time = data.bars.time[cursor.index];
-  const label = data.intraday ? `${formatDay(time)}, ${formatTime(time)}` : formatDate(time);
+  const label = formatBarTime(data.bars.time[cursor.index], data.intraday);
   const labelWidth = context.measureText(label).width + 2 * LABEL_GAP * ratio;
   const labelX = Math.min(Math.max(x - labelWidth / 2, 0), plotWidth - labelWidth);
   context.fillStyle = theme.ink;

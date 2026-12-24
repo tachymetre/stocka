@@ -1,0 +1,136 @@
+import { catchDownloads, change, find, render, textOf } from '../../testing/render';
+import { barsAt, chartData, tradingMinutes, weekdays } from '../../testing/sample-bars';
+import type { ChartData } from '../chart/chart-data';
+import type { Excerpt } from '../chart/price-chart';
+import type { Viewport } from '../chart/viewport';
+import { HistoryTable } from './history-table';
+
+const history = chartData(
+  barsAt(weekdays('1980-12-12', '2026-12-23'), (i) => ({
+    close: (10_000 + i) / 100,
+    volume: 1_000 + i,
+  })),
+);
+const COUNT = history.time.length;
+
+function excerpt(data: ChartData, view: Viewport, lookup = { symbol: 'AAPL', frame: '1y' as const }): Excerpt {
+  return { chart: { lookup, data, view, sources: [] }, view };
+}
+
+function rowsOf(page: { nativeElement: HTMLElement }): string[][] {
+  const rows = [...page.nativeElement.querySelectorAll('tbody tr:not(.spacer)')];
+  return rows.map((row) => [...row.children].map(textOf));
+}
+
+function heights(page: { nativeElement: HTMLElement }): number {
+  const spacers = [...page.nativeElement.querySelectorAll<HTMLElement>('.spacer')];
+  return spacers.reduce((sum, { style }) => sum + parseFloat(style.height), 32 * rowsOf(page).length);
+}
+
+function scrollTo(page: ReturnType<typeof render>, top: number): HTMLElement {
+  const scroller = find(page, '.history');
+  scroller.scrollTop = top;
+  scroller.dispatchEvent(new Event('scroll'));
+  page.detectChanges();
+  return scroller;
+}
+
+describe('HistoryTable', () => {
+  it('lists the bars of the chart, newest first', () => {
+    const view = { from: COUNT - 5, to: COUNT };
+    const page = render(HistoryTable, { excerpt: excerpt(history, view) });
+    const rows = rowsOf(page);
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toEqual([
+      'Dec 23, 2026',
+      '220.08',
+      '220.08',
+      '220.08',
+      '220.08',
+      '▲ 0.00%',
+      '13,008',
+    ]);
+    expect(rows[4][0]).toBe('Dec 17, 2026');
+    expect(textOf(page.nativeElement)).toContain('5 days in the chart');
+  });
+
+  it('includes bars that are only partly visible', () => {
+    const page = render(HistoryTable, { excerpt: excerpt(history, { from: 0.9, to: 2.1 }) });
+    expect(rowsOf(page).map(([date]) => date)).toEqual(['Dec 16, 1980', 'Dec 15, 1980', 'Dec 12, 1980']);
+    // Nothing is known about the day before the first one.
+    expect(rowsOf(page)[2][5]).toBe('–');
+  });
+
+  it('only creates the rows that can be seen', () => {
+    const page = render(HistoryTable, { excerpt: excerpt(history, { from: 0, to: COUNT }) });
+    expect(rowsOf(page).length).toBeLessThan(30);
+    expect(heights(page)).toBe(COUNT * 32);
+    expect(find(page, 'table').getAttribute('aria-rowcount')).toBe(String(COUNT + 1));
+  });
+
+  it('creates others when it is scrolled', () => {
+    const page = render(HistoryTable, { excerpt: excerpt(history, { from: 0, to: COUNT }) });
+    scrollTo(page, 5_000 * 32);
+    const rows = [...page.nativeElement.querySelectorAll('tbody tr:not(.spacer)')];
+    const numbers = rows.map((row) => Number(row.getAttribute('aria-rowindex')));
+    // Row 1 is the header.
+    expect(numbers[0]).toBeLessThan(5_000);
+    expect(numbers.at(-1)).toBeGreaterThan(5_012);
+    expect(heights(page)).toBe(COUNT * 32);
+
+    scrollTo(page, COUNT * 32);
+    expect(rowsOf(page).at(-1)![0]).toBe('Dec 12, 1980');
+    expect(heights(page)).toBe(COUNT * 32);
+  });
+
+  it('starts at the top for another lookup, but not when the same chart gets longer', () => {
+    const lookup = { symbol: 'AAPL', frame: '1y' as const };
+    const view = { from: 0, to: COUNT };
+    const page = render(HistoryTable, { excerpt: excerpt(history, view, lookup) });
+    const scroller = scrollTo(page, 3_200);
+    change(page, { excerpt: excerpt(chartData(history.bars), view, lookup) });
+    expect(scroller.scrollTop).toBe(3_200);
+    change(page, { excerpt: excerpt(history, view, { ...lookup }) });
+    expect(scroller.scrollTop).toBe(0);
+  });
+
+  it('shows the time of day for intraday bars', () => {
+    const day = chartData(barsAt(tradingMinutes(['2026-12-23'], 5)), { intraday: true });
+    const page = render(HistoryTable, { excerpt: excerpt(day, { from: 0, to: 78 }) });
+    expect(textOf(find(page, 'thead th'))).toBe('Time');
+    expect(rowsOf(page)[0][0]).toBe('Dec 23, 3:55 PM');
+    expect(textOf(page.nativeElement)).toContain('78 bars in the chart');
+  });
+
+  it('counts a single day correctly', () => {
+    const day = chartData(barsAt(weekdays('2026-12-23', '2026-12-23')));
+    const page = render(HistoryTable, { excerpt: excerpt(day, { from: 0, to: 1 }) });
+    expect(textOf(page.nativeElement)).toContain('1 day in the chart');
+  });
+
+  it('is empty without a chart', () => {
+    const page = render(HistoryTable, { excerpt: null });
+    expect(rowsOf(page)).toEqual([]);
+    expect(find<HTMLButtonElement>(page, 'button').disabled).toBe(true);
+  });
+
+  it('saves exactly the bars of the chart, not only the rows on screen', async () => {
+    const files = catchDownloads();
+    const page = render(HistoryTable, { excerpt: excerpt(history, { from: COUNT - 200, to: COUNT }) });
+    find(page, 'button', 'Download CSV').click();
+    expect(files[0].name).toBe('AAPL_history_2026-03-19_2026-12-23.csv');
+    const lines = (await files[0].text).split('\r\n');
+    expect(lines).toHaveLength(201);
+    expect(lines[0]).toBe('"date","open","high","low","close","volume"');
+    expect(lines[1]).toBe('"2026-12-23",220.08,220.08,220.08,220.08,13008');
+  });
+
+  it('saves intraday bars with their time', async () => {
+    const files = catchDownloads();
+    const day = chartData(barsAt(tradingMinutes(['2026-12-23'], 5)), { intraday: true });
+    const page = render(HistoryTable, { excerpt: excerpt(day, { from: 0, to: 78 }) });
+    find(page, 'button', 'Download CSV').click();
+    expect(files[0].name).toBe('AAPL_history_2026-12-23_2026-12-23.csv');
+    expect((await files[0].text).split('\r\n')[1]).toMatch(/^"2026-12-23 15:55",/);
+  });
+});

@@ -214,7 +214,7 @@ describe('zooming and panning', () => {
   });
 });
 
-describe('extend', () => {
+describe('update', () => {
   const recent = chartData(barsAt(weekdays('2025-12-23', '2026-12-23')));
   const full = chartData(barsAt(weekdays('2006-12-22', '2026-12-23')));
   const added = full.time.length - recent.time.length;
@@ -225,7 +225,7 @@ describe('extend', () => {
     nextFrame();
     const label = overlay().texts();
     const index = cursor()!;
-    engine.extend(full);
+    engine.update(full);
     expect(view()).toEqual({ from: 40 + added, to: 140 + added });
     expect(cursor()).toBe(index + added);
     expect(overlay().texts()[1]).toBe(label[1]);
@@ -233,13 +233,29 @@ describe('extend', () => {
 
   it('still resets to the time frame, and can now zoom out further', () => {
     engine.setData(recent, { from: 0, to: recent.time.length });
-    engine.extend(full);
+    engine.update(full);
     engine.zoomOut();
     nextFrame();
     expect(view().from).toBeLessThan(added);
     engine.reset();
     nextFrame();
     expect(view()).toEqual({ from: added, to: full.time.length });
+  });
+
+  it('moves on to a new bar only when the newest one was visible', () => {
+    const before = chartData(barsAt(weekdays('2026-01-01', '2026-12-22')));
+    engine.setData(before, { from: COUNT - 101, to: COUNT - 1 });
+    engine.update(year);
+    expect(view()).toEqual({ from: COUNT - 100, to: COUNT });
+
+    engine.setData(before, { from: 50, to: 150 });
+    engine.update(year);
+    expect(view()).toEqual({ from: 50, to: 150 });
+  });
+
+  it('starts from the beginning when there was nothing before', () => {
+    engine.update(year);
+    expect(view()).toEqual({ from: 0, to: COUNT });
   });
 });
 

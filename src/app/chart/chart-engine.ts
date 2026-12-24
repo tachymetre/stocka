@@ -1,3 +1,4 @@
+import { firstBarAt } from '../../../shared/bars';
 import { formatCompact, formatPrice } from '../shared/format';
 import type { ChartData, ChartStyle } from './chart-data';
 import { trackGestures } from './gestures';
@@ -10,7 +11,7 @@ import type { Scene } from './scene';
 import { readTheme } from './theme';
 import type { Theme } from './theme';
 import { TimeAxis } from './time-axis';
-import { panViewport, sameViewport, zoomViewport } from './viewport';
+import { fitViewport, panViewport, sameViewport, zoomViewport } from './viewport';
 import type { Viewport } from './viewport';
 
 /** One press of a zoom button. */
@@ -114,13 +115,24 @@ export class ChartEngine implements GestureTarget {
     this.#events.cursorChanged(null);
   }
 
-  /** Puts older bars in front of the current ones, without moving what is on screen. */
-  extend(data: ChartData): void {
-    const added = data.time.length - this.#count;
-    const shift = ({ from, to }: Viewport) => ({ from: from + added, to: to + added });
-    this.#home = shift(this.#home);
+  /**
+   * Shows more bars of the same history, without moving what is on screen. Only a
+   * chart that ends at the newest bar moves on to the new newest one.
+   */
+  update(data: ChartData): void {
+    const before = this.#data;
+    if (!before || before.time.length === 0) {
+      this.setData(data, { from: 0, to: data.time.length });
+      return;
+    }
+    const added = firstBarAt(data.time, before.time[0]);
+    const follow = ({ from, to }: Viewport) => {
+      const shift = to >= before.time.length ? data.time.length - to : added;
+      return fitViewport(from + shift, to + shift, data.time.length);
+    };
+    this.#home = follow(this.#home);
     if (this.#cursor) this.#cursor = { ...this.#cursor, index: this.#cursor.index + added };
-    this.#replaceData(data, shift(this.#view));
+    this.#replaceData(data, follow(this.#view));
     if (this.#cursor) this.#events.cursorChanged(this.#cursor.index);
   }
 

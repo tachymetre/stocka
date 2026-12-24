@@ -83,8 +83,9 @@ describe('drawPlot', () => {
     for (let i = 1; i < heights.length; i++) expect(heights[i] - heights[i - 1]).toBeGreaterThan(11);
   });
 
-  it('draws a dashed line at the price to compare with', () => {
+  it('draws a labelled line at the previous close', () => {
     const { context, scene } = draw(chartData(year.bars, { reference: 120 }));
+    expect(context.texts()).toContain('Previous close 120.00');
     const [start, end] = context.find('stroke', COLORS.muted)!.steps;
     expect(start[2]).toBeCloseTo(yOf(scene, 120), -1);
     expect(end[2]).toBe(start[2]);

@@ -18,10 +18,3 @@ const server = createServer(createApp(new Market(yahoo), loadAssets(site)));
 // Keep connections open between lookups: a new one would cost a round trip.
 server.keepAliveTimeout = 65_000;
 server.listen(port, host, () => console.log(`Stocka is listening on http://${host}:${port}`));
-
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => {
-    server.close();
-    server.closeAllConnections();
-  });
-}
