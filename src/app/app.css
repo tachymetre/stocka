@@ -84,8 +84,12 @@ button {
   cursor: pointer;
 }
 
-button:hover:enabled {
-  border-color: var(--muted);
+/* A touch screen would keep the look after the finger has gone. */
+@media (hover: hover) {
+  button:hover:enabled,
+  .examples a:hover {
+    border-color: var(--muted);
+  }
 }
 
 button:disabled {
@@ -251,10 +255,6 @@ app-lookup-error {
   background: var(--surface);
   color: var(--ink);
   text-decoration: none;
-}
-
-.examples a:hover {
-  border-color: var(--muted);
 }
 
 /* Quote */
