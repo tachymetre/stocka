@@ -1,7 +1,8 @@
 {
   "name": "stocka",
-  "private": true,
   "version": "1.0.0",
+  "private": true,
+  "type": "module",
   "description": "A web application to lookup stock data",
   "repository": "https://github.com/tachymetre/stocka",
   "license": "MIT",
@@ -9,11 +10,17 @@
     "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
-    "ng": "ng",
-    "start": "ng serve --open",
+    "start": "concurrently --kill-others --names api,web --prefix-colors blue,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "start:offline": "concurrently --kill-others --names api,web --prefix-colors blue,magenta \"npm:dev:offline\" \"npm:dev:web\"",
+    "dev:api": "node --watch server/main.ts",
+    "dev:offline": "node --watch testing/offline-server.ts",
+    "dev:web": "ng serve --open",
     "build": "ng build",
-    "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "serve": "node server/main.ts",
+    "test": "concurrently --group \"npm:typecheck\" \"npm:test:server\" \"npm:test:web\"",
+    "test:web": "ng test --watch=false",
+    "test:server": "vitest run",
+    "typecheck": "tsc -p server"
   },
   "dependencies": {
     "@angular/common": "^22.3.4",
@@ -30,7 +37,12 @@
     "@angular/build": "^22.3.2",
     "@angular/cli": "^22.3.2",
     "@angular/compiler-cli": "^22.3.4",
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "@types/d3": "^7.4.3",
+    "@types/node": "^22.20.8",
+    "concurrently": "^10.1.0",
+    "fast-check": "^5.0.1",
     "jsdom": "^31.3.0",
     "typescript": "~6.0.3",
     "vitest": "^5.1.2"

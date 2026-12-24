@@ -1,0 +1,279 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChartResponse, ErrorResponse, QuoteDetails, SearchMatch } from '../shared/api.ts';
+import { createFakeYahoo } from '../testing/fake-yahoo.ts';
+import type { FakeYahoo } from '../testing/fake-yahoo.ts';
+import { createApp } from './app.ts';
+import { loadAssets } from './assets.ts';
+import { Market } from './market.ts';
+import { Payload } from './payload.ts';
+import { SwrCache } from './swr-cache.ts';
+import { YahooClient } from './yahoo/client.ts';
+
+/** The whole server over real sockets; only Yahoo itself is replaced. */
+
+async function listen(server: Server): Promise<string> {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+function close(server: Server): void {
+  server.close();
+  server.closeAllConnections();
+}
+
+let site: string;
+beforeAll(() => {
+  site = mkdtempSync(join(tmpdir(), 'site-'));
+  mkdirSync(join(site, 'media'));
+  writeFileSync(join(site, 'index.html'), `<!doctype html><title>Site</title><script>let a = 1;</script>${'<p>text</p>'.repeat(200)}`);
+  writeFileSync(join(site, 'main-ABCD1234.js'), 'console.log("hello");'.repeat(100));
+  writeFileSync(join(site, 'media', 'note.txt'), 'plain');
+  writeFileSync(join(site, 'secret.pem'), 'not a known type');
+});
+afterAll(() => rmSync(site, { recursive: true }));
+
+let yahoo: FakeYahoo;
+let app: Server;
+let base: string;
+let clock: number;
+
+beforeEach(async () => {
+  clock = Date.now();
+  const now = () => clock;
+  yahoo = createFakeYahoo();
+  const url = await listen(yahoo.server);
+  const client = new YahooClient({ queryUrl: url, cookieUrl: url, timeoutMs: 250, now });
+  app = createServer(createApp(new Market(client, new SwrCache<Payload>(100, now)), loadAssets(site)));
+  base = await listen(app);
+});
+afterEach(() => {
+  close(app);
+  close(yahoo.server);
+});
+
+const get = (path: string, headers = {}) => fetch(base + path, { headers });
+const json = async <T>(path: string) => (await get(path)).json() as Promise<T>;
+const upstream = (part: string) => yahoo.requests.filter((request) => request.includes(part));
+
+describe('GET /api/chart/:symbol', () => {
+  it('returns the quote and a year of daily bars by default', async () => {
+    const { quote, bars } = await json<ChartResponse>('/api/chart/AAPL');
+    expect(quote).toMatchObject({ symbol: 'AAPL', name: 'Apple Inc.', price: 273.55, zone: 'EST' });
+    expect(bars.step).toBe(86_400);
+    expect(bars.t.length).toBeGreaterThan(250);
+  });
+
+  it('accepts lower case, padding and symbols that need escaping', async () => {
+    expect((await json<ChartResponse>('/api/chart/%20aapl%20')).quote.symbol).toBe('AAPL');
+    expect((await json<ChartResponse>('/api/chart/%5EGSPC')).quote.symbol).toBe('^GSPC');
+    expect((await json<ChartResponse>('/api/chart/EURUSD=X')).quote.decimals).toBe(4);
+  });
+
+  it.each([
+    ['1d', 'range=1d&interval=1m'],
+    ['5d', 'range=5d&interval=5m'],
+    ['1mo', 'range=1mo&interval=15m'],
+    ['1y', 'range=1y&interval=1d'],
+    ['max', 'interval=1d'],
+  ])('asks Yahoo for the right bars for %s', async (range, expected) => {
+    expect((await get(`/api/chart/AAPL?range=${range}`)).status).toBe(200);
+    expect(upstream('/chart/AAPL')[0]).toContain(expected);
+  });
+
+  it('asks for the full history by date, because range=max is downsampled', async () => {
+    const { bars } = await json<ChartResponse>('/api/chart/AAPL?range=max');
+    expect(upstream('/chart/AAPL')[0]).toMatch(/period1=-?\d+&period2=\d+/);
+    expect(bars.t.length).toBeGreaterThan(11_000);
+  });
+
+  it.each([
+    ['an unknown symbol', '/api/chart/NOPE', 404, 'not_found'],
+    ['a symbol with illegal characters', '/api/chart/A%20B', 400, 'bad_request'],
+    ['a malformed escape', '/api/chart/%E0%A4%A', 400, 'bad_request'],
+    ['a path traversal attempt', '/api/chart/..%2F..%2Fetc', 400, 'bad_request'],
+    ['an overlong symbol', `/api/chart/${'A'.repeat(21)}`, 400, 'bad_request'],
+    ['a missing symbol', '/api/chart/', 400, 'bad_request'],
+    ['an unknown range', '/api/chart/AAPL?range=7y', 400, 'bad_request'],
+    ['minute bars of a mutual fund', '/api/chart/VFIAX?range=1d', 404, 'not_found'],
+    ['a Yahoo outage', '/api/chart/E500', 502, 'upstream'],
+    ['HTML instead of JSON', '/api/chart/EHTML', 502, 'upstream'],
+    ['JSON in an unknown shape', '/api/chart/ESHAPE', 502, 'upstream'],
+    ['a Yahoo server that hangs', '/api/chart/EHANG', 504, 'timeout'],
+    ['an unknown endpoint', '/api/nope', 404, 'not_found'],
+    ['extra path segments', '/api/chart/AAPL/more', 404, 'not_found'],
+  ])('reports %s', async (_, path, status, code) => {
+    const response = await get(path);
+    expect(response.status).toBe(status);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const { error } = (await response.json()) as ErrorResponse;
+    expect(error.code).toBe(code);
+    expect(error.message).not.toBe('');
+  });
+
+  it('recovers as soon as Yahoo does', async () => {
+    expect((await get('/api/chart/FLAKY')).status).toBe(502);
+    expect((await get('/api/chart/FLAKY')).status).toBe(200);
+  });
+
+  it('reports a network failure without leaking details', async () => {
+    close(yahoo.server);
+    const response = await get('/api/chart/AAPL');
+    expect(response.status).toBe(502);
+    expect(await response.text()).not.toMatch(/ECONNREFUSED|127\.0\.0\.1/);
+  });
+});
+
+describe('rate limiting', () => {
+  it('leaves Yahoo alone until the block is over', async () => {
+    expect((await get('/api/chart/E429')).status).toBe(429);
+    expect((await get('/api/chart/AAPL')).status).toBe(429);
+    expect(upstream('/chart/')).toHaveLength(1);
+
+    clock += 1_001;
+    expect((await get('/api/chart/AAPL')).status).toBe(200);
+  });
+
+  it('keeps serving what it already has', async () => {
+    await get('/api/chart/AAPL');
+    await get('/api/chart/E429');
+    clock += 60_000;
+    const response = await get('/api/chart/AAPL');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('server-timing')).toContain('cache;desc=stale');
+  });
+});
+
+describe('caching', () => {
+  it('asks Yahoo once for simultaneous and repeated requests', async () => {
+    await Promise.all(Array.from({ length: 5 }, () => get('/api/chart/AAPL')));
+    const response = await get('/api/chart/AAPL');
+    expect(response.headers.get('server-timing')).toContain('cache;desc=hit');
+    expect(upstream('/chart/AAPL')).toHaveLength(1);
+  });
+
+  it('answers 304 when the browser already has the same data', async () => {
+    const etag = (await get('/api/chart/AAPL')).headers.get('etag') ?? '';
+    for (const header of [etag, `W/${etag}`, `"other", ${etag}`]) {
+      const response = await get('/api/chart/AAPL', { 'if-none-match': header });
+      expect(response.status).toBe(304);
+      expect(await response.text()).toBe('');
+    }
+    expect((await get('/api/chart/AAPL', { 'if-none-match': '"other"' })).status).toBe(200);
+  });
+
+  it.each([
+    ['br', 'gzip, deflate, br, zstd', 'br'],
+    ['gzip', 'gzip, deflate', 'gzip'],
+    ['nothing', 'identity', null],
+    ['gzip when brotli is refused', 'br;q=0, gzip', 'gzip'],
+  ])('compresses with %s', async (_, accepted, expected) => {
+    const response = await get('/api/chart/AAPL', { 'accept-encoding': accepted });
+    expect(response.headers.get('content-encoding')).toBe(expected);
+    expect(response.headers.get('vary')).toBe('accept-encoding');
+    expect(((await response.json()) as ChartResponse).quote.symbol).toBe('AAPL');
+  });
+});
+
+describe('GET /api/details/:symbol', () => {
+  it('opens one session and reuses it', async () => {
+    const details = await json<QuoteDetails>('/api/details/AAPL');
+    expect(details).toMatchObject({ marketCap: 4_012_345_000_000, eps: 7.47, targetPrice: 287.71, sector: 'Technology' });
+    await get('/api/details/MSFT');
+    expect(upstream('getcrumb')).toHaveLength(1);
+  });
+
+  it('opens a new session when the old one expires', async () => {
+    await get('/api/details/AAPL');
+    yahoo.expireCrumb();
+    expect((await get('/api/details/MSFT')).status).toBe(200);
+    expect(upstream('getcrumb')).toHaveLength(2);
+  });
+
+  it('returns empty fields for an index', async () => {
+    const response = await get('/api/details/%5EGSPC');
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as QuoteDetails).marketCap).toBeNull();
+  });
+
+  it('reports a failure without affecting the chart', async () => {
+    expect((await get('/api/details/NODETAIL')).status).toBe(502);
+    expect((await get('/api/chart/NODETAIL')).status).toBe(200);
+  });
+});
+
+describe('GET /api/search', () => {
+  it('finds instruments by ticker and by name', async () => {
+    expect((await json<SearchMatch[]>('/api/search?q=aap'))[0]).toMatchObject({ symbol: 'AAPL' });
+    expect((await json<SearchMatch[]>('/api/search?q=toyota'))[0]).toMatchObject({ symbol: '7203.T' });
+    expect(await json<SearchMatch[]>('/api/search?q=zzzz')).toEqual([]);
+  });
+
+  it('treats queries that differ only in case as one', async () => {
+    await get('/api/search?q=Apple');
+    await get('/api/search?q=apple');
+    expect(upstream('/v1/finance/search')).toHaveLength(1);
+  });
+
+  it.each(['/api/search', '/api/search?q=', '/api/search?q=%20', `/api/search?q=${'x'.repeat(41)}`])(
+    'rejects %s',
+    async (path) => expect((await get(path)).status).toBe(400),
+  );
+});
+
+describe('the built site', () => {
+  it('serves the page with a policy that allows only its own inline script', async () => {
+    const response = await get('/?symbol=AAPL&range=1y');
+    expect(response.headers.get('content-type')).toContain('text/html');
+    expect(response.headers.get('cache-control')).toBe('no-cache');
+    const policy = response.headers.get('content-security-policy');
+    expect(policy).toMatch(/script-src 'self' 'sha256-[\w+/=]+';/);
+    expect(policy).toContain("default-src 'none'");
+    expect(await response.text()).toContain('<title>Site</title>');
+  });
+
+  it('lets browsers keep hashed files forever', async () => {
+    const response = await get('/main-ABCD1234.js', { 'accept-encoding': 'br' });
+    expect(response.headers.get('cache-control')).toContain('immutable');
+    expect(response.headers.get('content-encoding')).toBe('br');
+    expect((await get('/media/note.txt')).headers.get('cache-control')).toBe('no-cache');
+  });
+
+  it.each(['/nope', '/secret.pem', '/../package.json', '/%2e%2e/package.json', '/index.html/'])(
+    'answers 404 for %s',
+    async (path) => expect((await get(path)).status).toBe(404),
+  );
+
+  it('answers HEAD without a body and refuses other methods', async () => {
+    const head = await fetch(`${base}/`, { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(Number(head.headers.get('content-length'))).toBeGreaterThan(0);
+    const post = await fetch(`${base}/api/chart/AAPL`, { method: 'POST', body: 'x' });
+    expect(post.status).toBe(405);
+    expect(post.headers.get('allow')).toBe('GET, HEAD');
+  });
+
+  it('says what to do when the site has not been built', async () => {
+    const server = createServer(createApp(new Market(new YahooClient()), loadAssets(join(site, 'missing'))));
+    const url = await listen(server);
+    expect(await (await fetch(url)).text()).toContain('npm run build');
+    close(server);
+  });
+
+  it('turns a bug into a plain 500', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const broken = { chart: () => Promise.reject(new TypeError('internal detail')) } as unknown as Market;
+    const server = createServer(createApp(broken, new Map()));
+    const response = await fetch(`${await listen(server)}/api/chart/AAPL`);
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain('internal detail');
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
+    close(server);
+  });
+});

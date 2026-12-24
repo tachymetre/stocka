@@ -1,0 +1,386 @@
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+
+/**
+ * A stand-in for the Yahoo endpoints, for tests and for working offline.
+ *
+ * It speaks Yahoo's format, including its bad habits (null rows, a doubled last
+ * bar, cookies and crumbs), and makes up prices that are the same on every run.
+ * The exchange name it reports is "Simulated", so that the page always shows
+ * where the numbers come from.
+ */
+
+const DAY = 86_400;
+const MINUTE = 60;
+
+/** The simulated clock stands still: Wednesday, 23 December 2026, 4:00 PM in New York. */
+export const FAKE_NOW = Date.UTC(2026, 11, 23, 21) / 1000;
+
+interface Instrument {
+  readonly symbol: string;
+  readonly name: string;
+  readonly type: string;
+  readonly currency: string;
+  readonly zone: string;
+  readonly zoneName: string;
+  /** Standard-time offset from UTC in seconds. */
+  readonly offset: number;
+  readonly summerTime: boolean;
+  /** Session in seconds after local midnight. */
+  readonly opens: number;
+  readonly closes: number;
+  readonly weekends: boolean;
+  /** Date of the first bar, `YYYY-MM-DD`. */
+  readonly since: string;
+  readonly from: number;
+  readonly to: number;
+  readonly volume: number;
+  readonly priceHint: number;
+  readonly intraday: boolean;
+  readonly details: Record<string, unknown> | null;
+}
+
+const NEW_YORK = {
+  type: 'EQUITY',
+  currency: 'USD',
+  zone: 'America/New_York',
+  zoneName: 'EST',
+  offset: -5 * 3600,
+  summerTime: true,
+  opens: 9.5 * 3600,
+  closes: 16 * 3600,
+  weekends: false,
+  priceHint: 2,
+  intraday: true,
+} as const;
+
+const APPLE_DETAILS = {
+  summaryDetail: {
+    bid: 273.4,
+    ask: 273.62,
+    marketCap: 4_012_345_000_000,
+    averageVolume: 48_210_000,
+    trailingPE: 36.62,
+    beta: 1.107,
+    dividendRate: 1.04,
+    dividendYield: 0.0038,
+    exDividendDate: Date.UTC(2026, 10, 9) / 1000,
+  },
+  defaultKeyStatistics: { trailingEps: 7.47 },
+  financialData: { targetMeanPrice: 287.71 },
+  calendarEvents: { earnings: { earningsDate: [Date.UTC(2027, 0, 28, 21) / 1000] } },
+  summaryProfile: { sector: 'Technology', industry: 'Consumer Electronics' },
+};
+
+const INSTRUMENTS: readonly Instrument[] = [
+  { ...NEW_YORK, symbol: 'AAPL', name: 'Apple Inc.', since: '1980-12-12', from: 0.128, to: 273.55, volume: 6e7, details: APPLE_DETAILS },
+  { ...NEW_YORK, symbol: 'MSFT', name: 'Microsoft Corporation', since: '1986-03-13', from: 0.097, to: 486.21, volume: 2.4e7, details: APPLE_DETAILS },
+  { ...NEW_YORK, symbol: 'GOOG', name: 'Alphabet Inc.', since: '2004-08-19', from: 2.49, to: 311.04, volume: 2e7, details: APPLE_DETAILS },
+  { ...NEW_YORK, symbol: 'BRK-B', name: 'Berkshire Hathaway Inc.', since: '1996-05-09', from: 22.2, to: 502.3, volume: 4e6, details: APPLE_DETAILS },
+  { ...NEW_YORK, symbol: 'SPY', name: 'SPDR S&P 500 ETF', type: 'ETF', since: '1993-01-29', from: 43.94, to: 689.12, volume: 7e7, details: APPLE_DETAILS },
+  // Listed ten trading days ago.
+  { ...NEW_YORK, symbol: 'NEWCO', name: 'Newly Listed Co.', since: '2026-12-10', from: 21, to: 24.8, volume: 9e6, details: APPLE_DETAILS },
+  { ...NEW_YORK, symbol: '^GSPC', name: 'S&P 500', type: 'INDEX', since: '1970-01-02', from: 93, to: 6_901.45, volume: 4e9, details: null },
+  { ...NEW_YORK, symbol: 'VFIAX', name: 'Vanguard 500 Index Admiral', type: 'MUTUALFUND', since: '2000-11-13', from: 124.9, to: 636.2, volume: 0, intraday: false, details: APPLE_DETAILS },
+  { ...NEW_YORK, symbol: 'NODETAIL', name: 'No Details Inc.', since: '2015-06-01', from: 12, to: 41.7, volume: 1e6, details: APPLE_DETAILS },
+  { ...NEW_YORK, symbol: 'SLOW', name: 'Slow Motion Ltd.', since: '2010-01-04', from: 30, to: 55.5, volume: 1e6, details: APPLE_DETAILS },
+  { symbol: 'BTC-USD', name: 'Bitcoin USD', type: 'CRYPTOCURRENCY', currency: 'USD', zone: 'UTC', zoneName: 'UTC', offset: 0, summerTime: false, opens: 0, closes: DAY, weekends: true, since: '2014-09-17', from: 457.33, to: 88_012.4, volume: 3e10, priceHint: 2, intraday: true, details: null },
+  { symbol: 'EURUSD=X', name: 'EUR/USD', type: 'CURRENCY', currency: 'USD', zone: 'Europe/London', zoneName: 'GMT', offset: 0, summerTime: true, opens: 0, closes: DAY, weekends: false, since: '2003-12-01', from: 1.1965, to: 1.1782, volume: 0, priceHint: 4, intraday: true, details: null },
+  { symbol: '7203.T', name: 'Toyota Motor Corporation', type: 'EQUITY', currency: 'JPY', zone: 'Asia/Tokyo', zoneName: 'JST', offset: 9 * 3600, summerTime: false, opens: 9 * 3600, closes: 15.5 * 3600, weekends: false, since: '1999-05-06', from: 710, to: 3_321, volume: 2e7, priceHint: 2, intraday: true, details: APPLE_DETAILS },
+];
+
+interface Day {
+  /** Midnight of the calendar day as if it were UTC. */
+  readonly date: number;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly close: number;
+  readonly volume: number;
+}
+
+/** Small seeded generator (mulberry32), so that every run sees the same prices. */
+function random(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+function seedOf(value: string): number {
+  let hash = 2_166_136_261;
+  for (const character of value) hash = Math.imul(hash ^ character.charCodeAt(0), 16_777_619);
+  return hash;
+}
+
+/** A random walk that starts at `from` and arrives exactly at `to`. */
+function walk(steps: number, from: number, to: number, spread: number, next: () => number): number[] {
+  const path = [0];
+  for (let i = 1; i <= steps; i++) path.push(path[i - 1] + (next() + next() + next() - 1.5) * spread);
+  const drift = Math.log(to / from) - path[steps];
+  return path.map((value, i) => from * Math.exp(value + (steps === 0 ? 0 : (drift * i) / steps)));
+}
+
+const histories = new Map<string, Day[]>();
+
+function history(instrument: Instrument): Day[] {
+  const cached = histories.get(instrument.symbol);
+  if (cached) return cached;
+
+  const dates: number[] = [];
+  const today = Math.floor((FAKE_NOW + instrument.offset) / DAY) * DAY;
+  for (let date = Date.parse(instrument.since) / 1000; date <= today; date += DAY) {
+    const weekday = new Date(date * 1000).getUTCDay();
+    if (instrument.weekends || (weekday !== 0 && weekday !== 6)) dates.push(date);
+  }
+
+  const next = random(seedOf(instrument.symbol));
+  const closes = walk(dates.length - 1, instrument.from, instrument.to, 0.022, next);
+  const days = dates.map((date, i): Day => {
+    const close = closes[i];
+    const open = i === 0 ? close * 0.99 : closes[i - 1] * (1 + (next() - 0.5) * 0.01);
+    return {
+      date,
+      open,
+      close,
+      high: Math.max(open, close) * (1 + next() * 0.008),
+      low: Math.min(open, close) * (1 - next() * 0.008),
+      volume: Math.round(instrument.volume * (0.5 + next() * 1.2)),
+    };
+  });
+  histories.set(instrument.symbol, days);
+  return days;
+}
+
+/** The nth given weekday of a month, as a day count; `n = -1` is the last one. */
+function sunday(year: number, month: number, n: number): number {
+  if (n < 0) {
+    const last = Date.UTC(year, month + 1, 0) / 1000;
+    return last - new Date(last * 1000).getUTCDay() * DAY;
+  }
+  const first = Date.UTC(year, month, 1) / 1000;
+  return first + (((7 - new Date(first * 1000).getUTCDay()) % 7) + (n - 1) * 7) * DAY;
+}
+
+/** Deliberately not `Intl`: the code under test uses that, and must not check itself. */
+function utcOffset(instrument: Instrument, date: number): number {
+  if (!instrument.summerTime) return instrument.offset;
+  const year = new Date(date * 1000).getUTCFullYear();
+  const [starts, ends] =
+    instrument.zone === 'America/New_York'
+      ? [sunday(year, 2, 2), sunday(year, 10, 1)]
+      : [sunday(year, 2, -1), sunday(year, 9, -1)];
+  return instrument.offset + (date >= starts && date < ends ? 3600 : 0);
+}
+
+/** Yahoo's prices carry 32-bit float noise: 273.55 arrives as 273.54998779296875. */
+const float32 = Math.fround;
+
+function chart(instrument: Instrument, query: URLSearchParams): unknown {
+  const days = history(instrument);
+  const interval = query.get('interval') ?? '1d';
+  const range = query.get('range');
+  const last = days[days.length - 1];
+  const rows: (readonly [time: number, day: Day | null])[] = [];
+  const periods: { start: number; end: number; gmtoffset: number; timezone: string }[][] = [];
+  const at = (day: Day, seconds: number) => day.date + seconds - utcOffset(instrument, day.date);
+
+  if (interval === '1d') {
+    const since = range === '1y' ? last.date - 365 * DAY : Number(query.get('period1') ?? 0);
+    for (const day of days) if (day.date >= since) rows.push([at(day, instrument.opens), day]);
+    // Yahoo repeats today's bar with the time of the latest trade.
+    rows.push([Math.min(FAKE_NOW, at(last, instrument.closes)), { ...last, volume: last.volume + 100 }]);
+  } else {
+    const minutes = Number.parseInt(interval, 10);
+    const count = { '1d': 1, '5d': 5, '1mo': 22 }[range ?? '1d'] ?? 1;
+    for (const day of days.slice(-count)) {
+      const start = at(day, instrument.opens);
+      const end = Math.min(FAKE_NOW, at(day, instrument.closes));
+      const steps = Math.max(1, Math.round((end - start) / (minutes * MINUTE)));
+      const next = random(seedOf(`${instrument.symbol}${day.date}${interval}`));
+      const closes = walk(steps, day.open, day.close, 0.0018, next);
+      for (let i = 0; i < steps; i++) {
+        const open = closes[i];
+        const close = closes[i + 1];
+        rows.push([
+          start + i * minutes * MINUTE,
+          // A gap a few bars in, as after a trading halt.
+          i === 7
+            ? null
+            : {
+                date: day.date,
+                open,
+                close,
+                high: Math.max(open, close) * (1 + next() * 0.0006),
+                low: Math.min(open, close) * (1 - next() * 0.0006),
+                volume: Math.round((day.volume / steps) * (0.4 + next() * 1.2)),
+              },
+        ]);
+      }
+      // A stray after-hours bar.
+      if (instrument.closes < DAY) rows.push([at(day, instrument.closes) + 1800, day]);
+      periods.push([{ start, end: at(day, instrument.closes), gmtoffset: utcOffset(instrument, day.date), timezone: instrument.zoneName }]);
+    }
+  }
+
+  const column = (field: 'open' | 'high' | 'low' | 'close') =>
+    rows.map(([, day]) => (day ? float32(day[field]) : null));
+  const year = days.slice(-252);
+  return {
+    chart: {
+      result: [
+        {
+          meta: {
+            currency: instrument.currency,
+            symbol: instrument.symbol,
+            exchangeName: 'SIM',
+            fullExchangeName: 'Simulated',
+            instrumentType: instrument.type,
+            firstTradeDate: days[0].date,
+            regularMarketTime: Math.min(FAKE_NOW, at(last, instrument.closes)),
+            hasPrePostMarketData: instrument.zone === 'America/New_York',
+            gmtoffset: utcOffset(instrument, last.date),
+            timezone: instrument.zoneName,
+            exchangeTimezoneName: instrument.zone,
+            regularMarketPrice: instrument.to,
+            fiftyTwoWeekHigh: round(Math.max(...year.map((day) => day.high)), instrument.priceHint),
+            fiftyTwoWeekLow: round(Math.min(...year.map((day) => day.low)), instrument.priceHint),
+            regularMarketDayHigh: round(last.high, instrument.priceHint),
+            regularMarketDayLow: round(last.low, instrument.priceHint),
+            regularMarketVolume: last.volume + 100,
+            longName: instrument.name,
+            shortName: instrument.name,
+            chartPreviousClose: days[Math.max(0, days.length - 2)].close,
+            ...(interval !== '1d' && { previousClose: days[Math.max(0, days.length - 2)].close }),
+            priceHint: instrument.priceHint,
+            currentTradingPeriod: {
+              regular: { timezone: instrument.zoneName, start: at(last, instrument.opens), end: at(last, instrument.closes), gmtoffset: instrument.offset },
+            },
+            ...(periods.length > 0 && { tradingPeriods: periods }),
+            dataGranularity: interval,
+            range: range ?? '',
+            validRanges: ['1d', '5d', '1mo', '3mo', '6mo', '1y', '2y', '5y', '10y', 'ytd', 'max'],
+          },
+          timestamp: rows.map(([time]) => time),
+          indicators: {
+            quote: [
+              { open: column('open'), high: column('high'), low: column('low'), close: column('close'), volume: rows.map(([, day]) => day?.volume ?? null) },
+            ],
+          },
+        },
+      ],
+      error: null,
+    },
+  };
+}
+
+function round(value: number, decimals: number): number {
+  return Number(value.toFixed(decimals));
+}
+
+function search(text: string): unknown {
+  const query = text.toLowerCase();
+  const quotes = INSTRUMENTS.filter(
+    ({ symbol, name }) => symbol.toLowerCase().startsWith(query) || name.toLowerCase().includes(query),
+  ).map((instrument) => ({
+    exchange: 'SIM',
+    exchDisp: 'Simulated',
+    shortname: instrument.name,
+    longname: instrument.name,
+    quoteType: instrument.type,
+    typeDisp: instrument.type === 'EQUITY' ? 'Equity' : instrument.type,
+    symbol: instrument.symbol,
+    isYahooFinance: true,
+  }));
+  return {
+    quotes: [
+      ...quotes,
+      // Yahoo mixes in private companies, which have no ticker.
+      { index: 'crunchbase', name: `${text} Private Labs`, permalink: 'private', isYahooFinance: false },
+    ],
+  };
+}
+
+export interface FakeYahoo {
+  readonly server: Server;
+  /** Path and query of every request so far. */
+  readonly requests: string[];
+  /** Makes the current crumb invalid, as happens after a while with the real one. */
+  expireCrumb(): void;
+}
+
+export function createFakeYahoo(): FakeYahoo {
+  const requests: string[] = [];
+  const failedOnce = new Set<string>();
+  let crumbNumber = 1;
+
+  const json = (response: ServerResponse, status: number, body: unknown, headers = {}) => {
+    response.writeHead(status, { 'content-type': 'application/json', ...headers });
+    response.end(JSON.stringify(body));
+  };
+  const notFound = (response: ServerResponse) =>
+    json(response, 404, {
+      chart: { result: null, error: { code: 'Not Found', description: 'No data found, symbol may be delisted' } },
+    });
+
+  /** Symbols that trigger one particular kind of trouble. Returns true when handled. */
+  const misbehave = (symbol: string, response: ServerResponse): boolean => {
+    if (symbol === 'E500') json(response, 500, { error: 'internal' });
+    else if (symbol === 'EHTML') response.writeHead(200, { 'content-type': 'text/html' }).end('<html>');
+    else if (symbol === 'ESHAPE') json(response, 200, { chart: { result: [{}], error: null } });
+    else if (symbol === 'E429') json(response, 429, 'Too Many Requests', { 'retry-after': '1' });
+    else if (symbol === 'EHANG') return true;
+    else if (symbol.startsWith('FLAKY') && !failedOnce.has(symbol)) {
+      failedOnce.add(symbol);
+      json(response, 503, { error: 'unavailable' });
+    } else return false;
+    return true;
+  };
+
+  const handle = (request: IncomingMessage, response: ServerResponse) => {
+    const url = new URL(request.url ?? '/', 'http://localhost');
+    requests.push(url.pathname + url.search);
+    const [, , , resource, lastSegment = ''] = url.pathname.split('/');
+    const symbol = decodeURIComponent(lastSegment);
+    const instrument = INSTRUMENTS.find(
+      (known) => known.symbol === (symbol.startsWith('FLAKY') ? 'AAPL' : symbol),
+    );
+
+    if (url.pathname === '/') {
+      response.writeHead(404, { 'set-cookie': ['A3=fake-session; Path=/; Secure', 'A1=other; Path=/'] }).end();
+    } else if (url.pathname === '/v1/test/getcrumb') {
+      if (request.headers.cookie?.includes('A3=fake-session')) response.end(`crumb/${crumbNumber}`);
+      else response.writeHead(401).end('');
+    } else if (url.pathname === '/v1/finance/search') {
+      json(response, 200, search(url.searchParams.get('q') ?? ''));
+    } else if (resource === 'chart') {
+      if (misbehave(symbol, response)) return;
+      if (!instrument) return notFound(response);
+      if (!instrument.intraday && url.searchParams.get('interval') !== '1d') {
+        json(response, 422, { chart: { result: null, error: { code: 'Unprocessable Entity', description: '1m data not available' } } });
+        return;
+      }
+      const body = chart(instrument, url.searchParams);
+      setTimeout(() => json(response, 200, body), symbol === 'SLOW' ? 1_200 : 0);
+    } else if (resource === 'quoteSummary') {
+      const authorized =
+        request.headers.cookie?.includes('A3=fake-session') &&
+        url.searchParams.get('crumb') === `crumb/${crumbNumber}`;
+      if (!authorized) {
+        json(response, 401, { finance: { result: null, error: { code: 'Unauthorized', description: 'Invalid Crumb' } } });
+      } else if (symbol === 'NODETAIL') json(response, 500, { error: 'internal' });
+      else if (!instrument?.details) {
+        json(response, 404, { quoteSummary: { result: null, error: { code: 'Not Found', description: 'No fundamentals data found' } } });
+      } else json(response, 200, { quoteSummary: { result: [instrument.details], error: null } });
+    } else response.writeHead(404).end();
+  };
+
+  return {
+    server: createServer(handle),
+    requests,
+    expireCrumb: () => void crumbNumber++,
+  };
+}
