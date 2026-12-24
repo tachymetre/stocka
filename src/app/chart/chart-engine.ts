@@ -1,0 +1,335 @@
+import { formatCompact, formatPrice } from '../shared/format';
+import type { ChartData, ChartStyle } from './chart-data';
+import { trackGestures } from './gestures';
+import type { GestureTarget, Point } from './gestures';
+import { Navigator } from './navigator';
+import { drawCursor, drawPlot, setFont } from './painter';
+import type { Cursor } from './painter';
+import { createScene } from './scene';
+import type { Scene } from './scene';
+import { readTheme } from './theme';
+import type { Theme } from './theme';
+import { TimeAxis } from './time-axis';
+import { panViewport, sameViewport, zoomViewport } from './viewport';
+import type { Viewport } from './viewport';
+
+/** One press of a zoom button. */
+const ZOOM_STEP = 1.6;
+/** Space around a price label, in CSS pixels. */
+const LABEL_PADDING = 16;
+
+export interface ChartEvents {
+  /** The visible part changed. At most once per frame. */
+  viewChanged(view: Viewport): void;
+  /** The bar under the crosshair, or null without one. */
+  cursorChanged(index: number | null): void;
+  /** The chart was drawn in this many milliseconds. */
+  drawn(milliseconds: number): void;
+}
+
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+const NO_SIZE: Size = { width: 0, height: 0 };
+
+/**
+ * An interactive price chart on a canvas.
+ *
+ * It keeps its own state and knows nothing about Angular. Input only records what
+ * should change; the next animation frame draws once, no matter how many events
+ * arrived in between. New data and new sizes are drawn right away instead, since
+ * waiting for a frame would show the old picture for one frame longer.
+ */
+export class ChartEngine implements GestureTarget {
+  readonly #host: HTMLElement;
+  readonly #events: ChartEvents;
+  readonly #plot: CanvasRenderingContext2D;
+  readonly #overlay: CanvasRenderingContext2D;
+  readonly #navigator: Navigator;
+  readonly #sizes: ResizeObserver;
+  readonly #listeners = new AbortController();
+  #theme: Theme;
+
+  #data: ChartData | null = null;
+  #axis: TimeAxis | null = null;
+  #style: ChartStyle = 'line';
+  #view: Viewport = { from: 0, to: 0 };
+  /** Where a reset returns to. */
+  #home: Viewport = this.#view;
+  #cursor: Cursor | null = null;
+
+  /** CSS pixels. */
+  #size = NO_SIZE;
+  #stripSize = NO_SIZE;
+  #ratio = 1;
+  /** Device pixels. */
+  #axisWidth = 0;
+
+  #scene: Scene | null = null;
+  #frame = 0;
+  #plotIsStale = false;
+
+  constructor(host: HTMLElement, strip: HTMLElement, events: ChartEvents) {
+    this.#host = host;
+    this.#events = events;
+    const { signal } = this.#listeners;
+
+    const plot = document.createElement('canvas');
+    const overlay = document.createElement('canvas');
+    // The compositor does not have to blend an opaque canvas.
+    this.#plot = plot.getContext('2d', { alpha: false })!;
+    this.#overlay = overlay.getContext('2d')!;
+    host.replaceChildren(plot, overlay);
+    this.#navigator = new Navigator(strip, (view) => this.#moveTo(view), signal);
+    this.#theme = readTheme(host);
+    // A new canvas is 300 by 150; without this, early data would be drawn at that size.
+    this.#resize();
+
+    trackGestures(host, this, signal);
+    host.addEventListener('keydown', (event) => this.#press(event), { signal });
+    host.addEventListener('blur', () => this.#setCursor(null), { signal });
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.#restyle(), {
+      signal,
+    });
+
+    this.#sizes = new ResizeObserver((entries) => {
+      for (const { target, contentRect } of entries) {
+        if (target === host) this.#size = contentRect;
+        else this.#stripSize = contentRect;
+      }
+      this.#resize();
+      this.#drawAll();
+    });
+    this.#sizes.observe(host);
+    this.#sizes.observe(strip);
+  }
+
+  /** Shows a history from the start. A reset returns to `view`. */
+  setData(data: ChartData, view: Viewport): void {
+    this.#home = view;
+    this.#cursor = null;
+    this.#replaceData(data, view);
+    this.#events.cursorChanged(null);
+  }
+
+  /** Puts older bars in front of the current ones, without moving what is on screen. */
+  extend(data: ChartData): void {
+    const added = data.time.length - this.#count;
+    const shift = ({ from, to }: Viewport) => ({ from: from + added, to: to + added });
+    this.#home = shift(this.#home);
+    if (this.#cursor) this.#cursor = { ...this.#cursor, index: this.#cursor.index + added };
+    this.#replaceData(data, shift(this.#view));
+    if (this.#cursor) this.#events.cursorChanged(this.#cursor.index);
+  }
+
+  setStyle(style: ChartStyle): void {
+    if (style === this.#style) return;
+    this.#style = style;
+    this.#refreshPlot();
+  }
+
+  zoomIn(): void {
+    this.#zoom(1 / ZOOM_STEP);
+  }
+
+  zoomOut(): void {
+    this.#zoom(ZOOM_STEP);
+  }
+
+  reset(): void {
+    this.#moveTo(this.#home);
+  }
+
+  zoomAt(factor: number, x: number): boolean {
+    return this.#moveTo(zoomViewport(this.#view, factor, this.#barAt(x), this.#count));
+  }
+
+  dragBy(distance: number): boolean {
+    const bars = this.#barAt(0) - this.#barAt(distance);
+    return this.#moveTo(panViewport(this.#view, bars, this.#count));
+  }
+
+  pointAt(point: Point | null): void {
+    const bars = this.#data?.bars.close.length ?? 0;
+    if (!point || bars === 0) {
+      this.#setCursor(null);
+      return;
+    }
+    // In the empty hours of a running day the latest bar answers.
+    const index = Math.min(Math.max(Math.floor(this.#barAt(point.x)), 0), bars - 1);
+    this.#setCursor({ index, y: point.y * this.#ratio });
+  }
+
+  destroy(): void {
+    cancelAnimationFrame(this.#frame);
+    this.#listeners.abort();
+    this.#sizes.disconnect();
+  }
+
+  get #count(): number {
+    return this.#data?.time.length ?? 0;
+  }
+
+  /** The position on the time axis, in bars, at a distance from the left edge in CSS pixels. */
+  #barAt(x: number): number {
+    const plotWidth = this.#plot.canvas.width - this.#axisWidth;
+    const { from, to } = this.#view;
+    return plotWidth > 0 ? from + ((x * this.#ratio) / plotWidth) * (to - from) : from;
+  }
+
+  #replaceData(data: ChartData, view: Viewport): void {
+    this.#data = data;
+    this.#axis = new TimeAxis(data.time, data.intraday);
+    this.#view = view;
+    this.#measureAxis();
+    this.#drawAll();
+    this.#events.viewChanged(view);
+  }
+
+  #moveTo(view: Viewport): boolean {
+    if (sameViewport(view, this.#view)) return false;
+    this.#view = view;
+    this.#refreshPlot();
+    return true;
+  }
+
+  /** Buttons and keys have no position: they keep the newest bar in place, or else the middle. */
+  #zoom(factor: number): void {
+    const { from, to } = this.#view;
+    const anchor = to >= this.#count ? to : (from + to) / 2;
+    this.#moveTo(zoomViewport(this.#view, factor, anchor, this.#count));
+  }
+
+  #press(event: KeyboardEvent): void {
+    const bars = this.#data?.bars.close.length ?? 0;
+    if (bars === 0 || event.ctrlKey || event.metaKey || event.altKey) return;
+    const { from, to } = this.#view;
+    const page = Math.max(1, Math.round((to - from) / 10));
+    const step = (by: number) => {
+      const lastVisible = Math.min(bars, Math.ceil(to)) - 1;
+      this.#walkTo(this.#cursor ? this.#cursor.index + by : lastVisible, bars);
+    };
+    // The keys of a slider, because to a screen reader that is what the crosshair is.
+    const actions: Record<string, () => void> = {
+      ArrowLeft: () => step(-1),
+      ArrowDown: () => step(-1),
+      ArrowRight: () => step(1),
+      ArrowUp: () => step(1),
+      PageDown: () => step(-page),
+      PageUp: () => step(page),
+      Home: () => this.#walkTo(0, bars),
+      End: () => this.#walkTo(bars - 1, bars),
+      Escape: () => this.#setCursor(null),
+      '+': () => this.zoomIn(),
+      '=': () => this.zoomIn(),
+      '-': () => this.zoomOut(),
+      '0': () => this.reset(),
+    };
+    const action = Object.hasOwn(actions, event.key) ? actions[event.key] : null;
+    if (!action) return;
+    action();
+    event.preventDefault();
+  }
+
+  /** Puts the crosshair on a bar and scrolls it into view. */
+  #walkTo(target: number, bars: number): void {
+    const index = Math.min(Math.max(target, 0), bars - 1);
+    this.#setCursor({ index, y: null });
+    const { from, to } = this.#view;
+    const hidden = index < from ? index - from : Math.max(0, index + 1 - to);
+    if (hidden !== 0) this.#moveTo(panViewport(this.#view, hidden, this.#count));
+  }
+
+  #setCursor(cursor: Cursor | null): void {
+    const before = this.#cursor;
+    if (cursor === before) return;
+    this.#cursor = cursor;
+    this.#schedule();
+    if (cursor?.index !== before?.index) this.#events.cursorChanged(cursor?.index ?? null);
+  }
+
+  #refreshPlot(): void {
+    this.#plotIsStale = true;
+    this.#schedule();
+  }
+
+  #schedule(): void {
+    this.#frame ||= requestAnimationFrame(() => {
+      this.#frame = 0;
+      if (this.#plotIsStale) {
+        this.#drawPlot();
+        this.#events.viewChanged(this.#view);
+      }
+      this.#drawOverlay();
+    });
+  }
+
+  #drawAll(): void {
+    if (!this.#data) return;
+    this.#navigator.draw(this.#data, this.#theme, this.#ratio);
+    this.#drawPlot();
+    this.#drawOverlay();
+  }
+
+  #drawPlot(): void {
+    this.#plotIsStale = false;
+    // Moving a window to another screen changes the ratio without telling anyone.
+    if (devicePixelRatio !== this.#ratio) this.#resize();
+    const { width, height } = this.#plot.canvas;
+    if (!this.#data || !this.#axis || width <= this.#axisWidth || height === 0) return;
+
+    const startedAt = performance.now();
+    this.#scene = createScene({
+      data: this.#data,
+      view: this.#view,
+      style: this.#style,
+      theme: this.#theme,
+      ratio: this.#ratio,
+      width,
+      height,
+      axisWidth: this.#axisWidth,
+    });
+    drawPlot(this.#plot, this.#scene, this.#axis);
+    this.#navigator.show(this.#view);
+    this.#events.drawn(performance.now() - startedAt);
+  }
+
+  #drawOverlay(): void {
+    if (this.#scene) drawCursor(this.#overlay, this.#scene, this.#cursor);
+  }
+
+  #resize(): void {
+    this.#ratio = devicePixelRatio;
+    for (const { canvas } of [this.#plot, this.#overlay]) {
+      canvas.width = Math.round(this.#size.width * this.#ratio);
+      canvas.height = Math.round(this.#size.height * this.#ratio);
+    }
+    this.#navigator.resize(this.#stripSize.width, this.#stripSize.height, this.#ratio);
+    this.#measureAxis();
+  }
+
+  /** Fits the widest label of the whole data set, so that the plot does not jump while zooming. */
+  #measureAxis(): void {
+    if (!this.#data) return;
+    const { bars, decimals } = this.#data;
+    let price = 0;
+    let volume = 0;
+    for (let i = 0; i < bars.close.length; i++) {
+      if (bars.high[i] > price) price = bars.high[i];
+      if (bars.volume[i] > volume) volume = bars.volume[i];
+    }
+    setFont(this.#plot, this.#theme.fontFamily, this.#ratio);
+    const widest = Math.max(
+      this.#plot.measureText(formatPrice(price, decimals)).width,
+      this.#plot.measureText(formatCompact(volume)).width,
+    );
+    this.#axisWidth = Math.ceil(widest + LABEL_PADDING * this.#ratio);
+  }
+
+  #restyle(): void {
+    this.#theme = readTheme(this.#host);
+    this.#drawAll();
+  }
+}
