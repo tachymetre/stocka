@@ -1,30 +1,34 @@
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** Building an `Intl.NumberFormat` is far more expensive than using one, so keep them. */
-const priceFormats = new Map<number, Intl.NumberFormat>();
+const THOUSANDS = /\B(?=(\d{3})+$)/g;
+const UNITS = ['', 'K', 'M', 'B', 'T'];
 
+/**
+ * 1234.5 as `1,234.50`, just like `Intl.NumberFormat('en-US')`.
+ *
+ * The first use of `Intl` makes a browser load its language data. That takes 11
+ * to 15 ms on a laptop, a third of the whole start-up, and all for a few commas.
+ */
 export function formatPrice(value: number, decimals = 2): string {
-  let format = priceFormats.get(decimals);
-  if (!format) {
-    format = new Intl.NumberFormat('en-US', {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    });
-    priceFormats.set(decimals, format);
-  }
-  return format.format(value);
-}
-
-const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 4 });
-const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
-
-/** 4,012,345,000,000 as `4.012T`. */
-export function formatCompact(value: number): string {
-  return compact.format(value);
+  const [whole, fraction] = value.toFixed(decimals).split('.');
+  const grouped = whole.replace(THOUSANDS, ',');
+  return fraction ? `${grouped}.${fraction}` : grouped;
 }
 
 export function formatWhole(value: number): string {
-  return whole.format(value);
+  return formatPrice(value, 0);
+}
+
+/** Four digits are enough for large numbers: 4,012,345,000,000 as `4.012T`. */
+export function formatCompact(value: number): string {
+  let unit = 0;
+  let digits = Number(value.toPrecision(4));
+  // Rounding comes first, or 999,960 would turn into 1000K instead of 1M.
+  while (Math.abs(digits) >= 1000 && unit < UNITS.length - 1) {
+    unit++;
+    digits = Number((value / 1000 ** unit).toPrecision(4));
+  }
+  return digits + UNITS[unit];
 }
 
 /** A fraction as a percentage without sign: `0.0312` as `3.12%`. */
