@@ -57,12 +57,12 @@ export function normalizeChart(raw: unknown): ChartResponse {
   const step = daily ? DAY : MINUTE;
   const offset = offsetIn(text(meta['exchangeTimezoneName']), number(meta['gmtoffset']) ?? 0);
   const bars = readBars(result, step, offset);
-  const decimals = Math.min(8, Math.max(0, number(meta['priceHint']) ?? 2));
+  const decimals = shownDecimals(price, number(meta['priceHint']) ?? 2);
   const time = number(meta['regularMarketTime']) ?? 0;
   const marketTime = time + offset(time);
   // Prices arrive with 32-bit float noise: 273.55 as 273.54998779296875.
-  const rounded = (value: number | null) =>
-    value === null ? null : Number(value.toFixed(decimals));
+  const round = (value: number) => Number(value.toFixed(decimals));
+  const rounded = (value: number | null) => (value === null ? null : round(value));
 
   const quote: Quote = {
     symbol,
@@ -71,7 +71,7 @@ export function normalizeChart(raw: unknown): ChartResponse {
     currency: text(meta['currency']) ?? '',
     type: text(meta['instrumentType']) ?? '',
     decimals,
-    price,
+    price: round(price),
     previousClose: rounded(
       number(meta['previousClose']) ?? (daily ? closeBefore(bars, marketTime) : null),
     ),
@@ -168,6 +168,12 @@ function openOn(bars: Bars, marketTime: number): number | null {
   let open: number | null = null;
   for (let i = bars.time.length - 1; i >= 0 && bars.time[i] >= today; i--) open = bars.open[i];
   return open;
+}
+
+/** Decimals to show. Whatever the hint says, a coin at 0.0000081 must not cost 0.00. */
+function shownDecimals(price: number, hint: number): number {
+  const needed = price > 0 && price < 1 ? Math.ceil(3 - Math.log10(price)) : 0;
+  return Math.min(8, Math.max(0, hint, needed));
 }
 
 /**

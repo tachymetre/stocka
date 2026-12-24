@@ -15,6 +15,12 @@ interface Session {
   readonly crumb: string;
 }
 
+/**
+ * Charts and search are open to anyone, the fundamentals need a session. Yahoo
+ * limits the second kind much sooner, and that must not take the charts away.
+ */
+type Access = 'open' | 'session';
+
 const DAY = 86_400;
 
 /**
@@ -65,7 +71,7 @@ export class YahooClient {
   readonly #timeoutMs: number;
   readonly #now: () => number;
   #session: Promise<Session> | null = null;
-  #blockedUntil = 0;
+  readonly #blockedUntil: Record<Access, number> = { open: 0, session: 0 };
 
   constructor(options: YahooClientOptions = {}) {
     this.#queryUrl = options.queryUrl ?? 'https://query1.finance.yahoo.com';
@@ -90,7 +96,8 @@ export class YahooClient {
     const path = `/v10/finance/quoteSummary/${encodeURIComponent(symbol)}`;
     const request = async () => {
       const { cookie, crumb } = await this.#openSession();
-      return this.#send(path, { modules: DETAIL_MODULES, formatted: 'false', crumb }, { cookie });
+      const query = { modules: DETAIL_MODULES, formatted: 'false', crumb };
+      return this.#send('session', path, query, { cookie });
     };
 
     let response = await request();
@@ -119,7 +126,7 @@ export class YahooClient {
       .join('; ');
     await page.body?.cancel();
 
-    const response = await this.#send('/v1/test/getcrumb', {}, { cookie });
+    const response = await this.#send('session', '/v1/test/getcrumb', {}, { cookie });
     const crumb = (await response.text()).trim();
     if (!response.ok || !crumb || crumb.includes('<')) {
       throw new ApiError('upstream', 'Yahoo did not hand out a session for company details.');
@@ -128,7 +135,7 @@ export class YahooClient {
   }
 
   async #json(path: string, query: Record<string, string>): Promise<unknown> {
-    return this.#parse(await this.#send(path, query, {}));
+    return this.#parse(await this.#send('open', path, query));
   }
 
   async #parse(response: Response): Promise<unknown> {
@@ -149,12 +156,13 @@ export class YahooClient {
   }
 
   async #send(
+    access: Access,
     path: string,
     query: Record<string, string>,
-    headers: Record<string, string>,
+    headers: Record<string, string> = {},
   ): Promise<Response> {
     // Asking again while blocked only extends the block, so fail right away.
-    if (this.#now() < this.#blockedUntil) throw rateLimited();
+    if (this.#now() < this.#blockedUntil[access]) throw rateLimited();
 
     const url = new URL(path, this.#queryUrl);
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
@@ -163,7 +171,8 @@ export class YahooClient {
     if (response.status === 429) {
       await response.body?.cancel();
       const seconds = Number(response.headers.get('retry-after'));
-      this.#blockedUntil = this.#now() + (seconds > 0 ? seconds * 1000 : DEFAULT_COOL_DOWN_MS);
+      const pause = seconds > 0 ? seconds * 1000 : DEFAULT_COOL_DOWN_MS;
+      this.#blockedUntil[access] = this.#now() + pause;
       throw rateLimited();
     }
     return response;
