@@ -1,0 +1,190 @@
+import type { Dataset } from '../../shared/api.ts';
+import { ApiError } from '../errors.ts';
+
+export interface YahooClientOptions {
+  /** Base URL of the data endpoints. */
+  readonly queryUrl?: string;
+  /** Any Yahoo page that sets the session cookie. */
+  readonly cookieUrl?: string;
+  readonly timeoutMs?: number;
+  readonly now?: () => number;
+}
+
+interface Session {
+  readonly cookie: string;
+  readonly crumb: string;
+}
+
+const DAY = 86_400;
+
+/**
+ * `15m` for a month because Yahoo returns hourly bars when asked for `30m`, and an
+ * explicit start date for the full history because `range=max` comes back
+ * downsampled to monthly bars.
+ */
+function chartWindow(dataset: Dataset, nowSeconds: number): Record<string, string> {
+  switch (dataset) {
+    case '1d':
+      return { range: '1d', interval: '1m' };
+    case '5d':
+      return { range: '5d', interval: '5m' };
+    case '1mo':
+      return { range: '1mo', interval: '15m' };
+    case '1y':
+      return { range: '1y', interval: '1d' };
+    case 'max':
+      return {
+        period1: String(nowSeconds - 99 * 365 * DAY),
+        period2: String(nowSeconds + DAY),
+        interval: '1d',
+      };
+  }
+}
+
+const DETAIL_MODULES = [
+  'summaryDetail',
+  'defaultKeyStatistics',
+  'financialData',
+  'calendarEvents',
+  'summaryProfile',
+].join(',');
+
+/** How long to leave Yahoo alone after it says 429 without naming a time. */
+const DEFAULT_COOL_DOWN_MS = 30_000;
+
+/**
+ * Talks to the JSON endpoints behind finance.yahoo.com.
+ *
+ * They are free and need no key, but they are not an official API: charts and
+ * search answer anyone, while the fundamentals want a session cookie together
+ * with a matching token that Yahoo calls a crumb.
+ */
+export class YahooClient {
+  readonly #queryUrl: string;
+  readonly #cookieUrl: string;
+  readonly #timeoutMs: number;
+  readonly #now: () => number;
+  #session: Promise<Session> | null = null;
+  #blockedUntil = 0;
+
+  constructor(options: YahooClientOptions = {}) {
+    this.#queryUrl = options.queryUrl ?? 'https://query1.finance.yahoo.com';
+    this.#cookieUrl = options.cookieUrl ?? 'https://fc.yahoo.com';
+    this.#timeoutMs = options.timeoutMs ?? 8_000;
+    this.#now = options.now ?? Date.now;
+  }
+
+  chart(symbol: string, dataset: Dataset): Promise<unknown> {
+    const window = chartWindow(dataset, Math.floor(this.#now() / 1000));
+    return this.#json(`/v8/finance/chart/${encodeURIComponent(symbol)}`, {
+      ...window,
+      includePrePost: 'false',
+    });
+  }
+
+  search(query: string): Promise<unknown> {
+    return this.#json('/v1/finance/search', { q: query, quotesCount: '8', newsCount: '0' });
+  }
+
+  async details(symbol: string): Promise<unknown> {
+    const path = `/v10/finance/quoteSummary/${encodeURIComponent(symbol)}`;
+    const request = async () => {
+      const { cookie, crumb } = await this.#openSession();
+      return this.#send(path, { modules: DETAIL_MODULES, formatted: 'false', crumb }, { cookie });
+    };
+
+    let response = await request();
+    if (response.status === 401 || response.status === 403) {
+      // The crumb expired. Get a new one and try exactly once more.
+      this.#session = null;
+      response = await request();
+    }
+    return this.#parse(response);
+  }
+
+  #openSession(): Promise<Session> {
+    this.#session ??= this.#createSession().catch((error: unknown) => {
+      this.#session = null;
+      throw error;
+    });
+    return this.#session;
+  }
+
+  async #createSession(): Promise<Session> {
+    // This page answers 404, but its Set-Cookie header is what matters.
+    const page = await this.#fetch(new URL(this.#cookieUrl), {});
+    const cookie = page.headers
+      .getSetCookie()
+      .map((header) => header.split(';', 1)[0])
+      .join('; ');
+    await page.body?.cancel();
+
+    const response = await this.#send('/v1/test/getcrumb', {}, { cookie });
+    const crumb = (await response.text()).trim();
+    if (!response.ok || !crumb || crumb.includes('<')) {
+      throw new ApiError('upstream', 'Yahoo did not hand out a session for company details.');
+    }
+    return { cookie, crumb };
+  }
+
+  async #json(path: string, query: Record<string, string>): Promise<unknown> {
+    return this.#parse(await this.#send(path, query, {}));
+  }
+
+  async #parse(response: Response): Promise<unknown> {
+    // 400 and 422 are how Yahoo says "no such bars", for example minute data of a mutual fund.
+    if (response.status === 404 || response.status === 400 || response.status === 422) {
+      await response.body?.cancel();
+      throw new ApiError('not_found', 'Yahoo has no data for this symbol.');
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new ApiError('upstream', `Yahoo answered with status ${response.status}.`);
+    }
+    try {
+      return await response.json();
+    } catch (cause) {
+      throw new ApiError('upstream', 'Yahoo sent a response that is not JSON.', { cause });
+    }
+  }
+
+  async #send(
+    path: string,
+    query: Record<string, string>,
+    headers: Record<string, string>,
+  ): Promise<Response> {
+    // Asking again while blocked only extends the block, so fail right away.
+    if (this.#now() < this.#blockedUntil) throw rateLimited();
+
+    const url = new URL(path, this.#queryUrl);
+    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+    const response = await this.#fetch(url, headers);
+
+    if (response.status === 429) {
+      await response.body?.cancel();
+      const seconds = Number(response.headers.get('retry-after'));
+      this.#blockedUntil = this.#now() + (seconds > 0 ? seconds * 1000 : DEFAULT_COOL_DOWN_MS);
+      throw rateLimited();
+    }
+    return response;
+  }
+
+  async #fetch(url: URL, headers: Record<string, string>): Promise<Response> {
+    try {
+      return await fetch(url, {
+        // Yahoo turns away agents that do not start like a browser's.
+        headers: { 'user-agent': 'Mozilla/5.0 (compatible; quote-client/1.0)', ...headers },
+        signal: AbortSignal.timeout(this.#timeoutMs),
+      });
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === 'TimeoutError') {
+        throw new ApiError('timeout', 'Yahoo took too long to answer.', { cause });
+      }
+      throw new ApiError('upstream', 'Yahoo could not be reached.', { cause });
+    }
+  }
+}
+
+function rateLimited(): ApiError {
+  return new ApiError('rate_limited', 'Yahoo is limiting requests. Try again in a minute.');
+}
