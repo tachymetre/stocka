@@ -1,0 +1,160 @@
+import { Component, computed, effect, input, signal } from '@angular/core';
+import type { Excerpt } from '../chart/price-chart';
+import { changeAt } from '../chart/summary';
+import { visibleBars } from '../chart/viewport';
+import { download, toCsv } from '../shared/csv';
+import type { Cell } from '../shared/csv';
+import {
+  changeArrow,
+  formatBarTime,
+  formatPercent,
+  formatPrice,
+  formatWhole,
+} from '../shared/format';
+
+/** Must match the row height in the styles. */
+const ROW_HEIGHT = 32;
+const VISIBLE_ROWS = 12;
+/** Rows above and below the visible ones, so that fast scrolling does not show gaps. */
+const SPARE_ROWS = 6;
+
+/**
+ * The bars that the chart shows, newest first.
+ *
+ * Only the rows on screen exist. That is all it takes to scroll through twelve
+ * thousand days, and it needs no grid library.
+ */
+@Component({
+  selector: 'app-history-table',
+  template: `
+    <div class="section-head">
+      <h2 id="history-title">Price history</h2>
+      <span class="muted">{{ countText() }}</span>
+      <button type="button" [disabled]="count() === 0" (click)="save()">Download CSV</button>
+    </div>
+    <div
+      class="history"
+      tabindex="0"
+      role="region"
+      aria-labelledby="history-title"
+      (scroll)="follow($event)"
+    >
+      <table [attr.aria-rowcount]="count() + 1">
+        <thead>
+          <tr aria-rowindex="1">
+            <th scope="col">{{ data()?.intraday ? 'Time' : 'Date' }}</th>
+            <th scope="col">Open</th>
+            <th scope="col">High</th>
+            <th scope="col">Low</th>
+            <th scope="col">Close</th>
+            <th scope="col">Change</th>
+            <th scope="col">Volume</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr aria-hidden="true" class="spacer" [style.height.px]="firstRow() * rowHeight"></tr>
+          @for (row of rows(); track $index) {
+            <tr [attr.aria-rowindex]="row.number + 1">
+              <th scope="row">{{ row.time }}</th>
+              <td>{{ row.open }}</td>
+              <td>{{ row.high }}</td>
+              <td>{{ row.low }}</td>
+              <td>{{ row.close }}</td>
+              <td [class.up]="row.direction > 0" [class.down]="row.direction < 0">
+                {{ row.change }}
+              </td>
+              <td>{{ row.volume }}</td>
+            </tr>
+          }
+          <tr aria-hidden="true" class="spacer" [style.height.px]="spaceBelow()"></tr>
+        </tbody>
+      </table>
+    </div>
+  `,
+})
+export class HistoryTable {
+  readonly excerpt = input.required<Excerpt | null>();
+
+  protected readonly data = computed(() => this.excerpt()?.chart.data);
+  readonly #lookup = computed(() => this.excerpt()?.chart.lookup);
+  protected readonly rowHeight = ROW_HEIGHT;
+  protected readonly scrolledTo = signal(0);
+
+  readonly #range = computed(() => {
+    const excerpt = this.excerpt();
+    if (!excerpt) return { first: 0, end: 0 };
+    return visibleBars(excerpt.view, excerpt.chart.data.bars.close.length);
+  });
+  protected readonly count = computed(() => this.#range().end - this.#range().first);
+  protected readonly countText = computed(() => {
+    const data = this.data();
+    if (!data) return '';
+    const unit = `${data.intraday ? 'bar' : 'day'}${this.count() === 1 ? '' : 's'}`;
+    return `${formatWhole(this.count())} ${unit} in the chart`;
+  });
+
+  protected readonly firstRow = computed(() => {
+    const row = Math.floor(this.scrolledTo() / ROW_HEIGHT) - SPARE_ROWS;
+    return Math.max(0, Math.min(row, this.count() - VISIBLE_ROWS - 2 * SPARE_ROWS));
+  });
+  readonly #lastRow = computed(() =>
+    Math.min(this.count(), this.firstRow() + VISIBLE_ROWS + 2 * SPARE_ROWS),
+  );
+  protected readonly spaceBelow = computed(() => (this.count() - this.#lastRow()) * ROW_HEIGHT);
+
+  protected readonly rows = computed(() => {
+    const data = this.data();
+    if (!data) return [];
+    const { bars, decimals, intraday } = data;
+    const newest = this.#range().end - 1;
+    return Array.from({ length: this.#lastRow() - this.firstRow() }, (_, i) => {
+      const number = this.firstRow() + i + 1;
+      const index = newest - number + 1;
+      const change = changeAt(data, index);
+      return {
+        number,
+        time: formatBarTime(bars.time[index], intraday),
+        open: formatPrice(bars.open[index], decimals),
+        high: formatPrice(bars.high[index], decimals),
+        low: formatPrice(bars.low[index], decimals),
+        close: formatPrice(bars.close[index], decimals),
+        direction: change ?? 0,
+        change: change === null ? '–' : `${changeArrow(change)} ${formatPercent(change)}`,
+        volume: formatWhole(bars.volume[index]),
+      };
+    });
+  });
+
+  /** Known since the first scroll event; until then there is nothing to scroll back. */
+  #scroller: Element | null = null;
+
+  constructor() {
+    // Another stock or time frame starts at the top again.
+    effect(() => {
+      this.#lookup();
+      if (this.#scroller) this.#scroller.scrollTop = 0;
+    });
+  }
+
+  protected follow(event: Event): void {
+    this.#scroller = event.target as Element;
+    this.scrolledTo.set(this.#scroller.scrollTop);
+  }
+
+  protected save(): void {
+    const chart = this.excerpt()?.chart;
+    if (!chart) return;
+    const { bars, intraday } = chart.data;
+    const { first, end } = this.#range();
+    const stamp = (index: number) => {
+      const iso = new Date(bars.time[index] * 1000).toISOString();
+      return intraday ? iso.slice(0, 16).replace('T', ' ') : iso.slice(0, 10);
+    };
+    const rows: Cell[][] = [['date', 'open', 'high', 'low', 'close', 'volume']];
+    for (let i = end - 1; i >= first; i--) {
+      rows.push([stamp(i), bars.open[i], bars.high[i], bars.low[i], bars.close[i], bars.volume[i]]);
+    }
+    const days = [stamp(first), stamp(end - 1)].map((text) => text.slice(0, 10));
+    download(`${chart.lookup.symbol}_history_${days.join('_')}.csv`, toCsv(rows));
+  }
+}

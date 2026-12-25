@@ -1,0 +1,196 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './stocka';
+
+// The limits are about three times what a laptop needs. They are not records to
+// break, but alarms for the day someone makes this slow.
+
+function median(values: number[]): number {
+  return values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)];
+}
+
+/** Durations of all lookups so far, from the key press until the chart was on its canvas. */
+function lookupTimes(page: Page): Promise<number[]> {
+  return page.evaluate(() => performance.getEntriesByName('lookup').map(({ duration }) => duration));
+}
+
+test('the start page is two requests and less than 62 kB', async ({ page, stocka }) => {
+  await stocka.open();
+  const files = await page.evaluate(() =>
+    (performance.getEntries() as PerformanceResourceTiming[])
+      .filter(({ entryType }) => entryType === 'navigation' || entryType === 'resource')
+      .map(({ name, transferSize }) => ({ name: new URL(name).pathname, transferSize })),
+  );
+  expect(files.map(({ name }) => name)).toEqual(['/', expect.stringMatching(/^\/main-\w+\.js$/)]);
+  expect(files.reduce((sum, { transferSize }) => sum + transferSize, 0)).toBeLessThan(62_000);
+});
+
+test('prices are on their way before the application has loaded', async ({ page, stocka }) => {
+  const release = await stocka.hold('**/main-*.js');
+  // Every state of the quote, to see whether there was an empty one in between.
+  await page.addInitScript(() => {
+    const states: (string | null)[] = [];
+    Object.assign(window, { states });
+    new MutationObserver(() => {
+      const state = document.querySelector('app-quote-page')?.getAttribute('aria-busy');
+      if (state && state !== states.at(-1)) states.push(state);
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-busy'] });
+  });
+  await page.goto('/?symbol=AAPL', { waitUntil: 'commit' });
+  // If the application had to ask for them, this would wait forever.
+  await page.waitForFunction(() => (window as { earlyChart?: { arrived?: unknown } }).earlyChart?.arrived);
+  let requests = 0;
+  page.on('request', (request) => (requests += Number(request.url().endsWith('/api/chart/AAPL?range=1y'))));
+  release();
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  expect(requests, 'requests for the same prices again').toBe(0);
+  const states = await page.evaluate(() => (window as unknown as { states: string[] }).states);
+  expect(states, 'the first picture has the prices').toEqual(['false']);
+});
+
+for (const [name, path] of [
+  ['start page', '/'],
+  ['linked stock', '/?symbol=AAPL'],
+  ['linked time frame', '/?symbol=AAPL&range=5d'],
+  ['unknown symbol', '/?symbol=ZZZZ'],
+] as const) {
+  for (const [width, height] of [[1280, 800], [768, 1024], [390, 844]] as const) {
+    test(`nothing jumps while the page loads: ${name}, ${width} px`, async ({ page, stocka }) => {
+      await page.setViewportSize({ width, height });
+      await stocka.open(path);
+      await page.waitForLoadState('networkidle');
+      const shifts = await page.evaluate(
+        () =>
+          new Promise<number>((resolve) => {
+            new PerformanceObserver((list) =>
+              resolve(list.getEntries().reduce((sum, entry) => sum + (entry as unknown as { value: number }).value, 0)),
+            ).observe({ type: 'layout-shift', buffered: true });
+            // Without any shift there is no callback at all.
+            setTimeout(() => resolve(0), 200);
+          }),
+      );
+      expect(shifts).toBeLessThan(0.001);
+    });
+  }
+}
+
+test('a slow phone on a slow network sees the page within 800 ms', async ({ page, stocka }) => {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Network.enable');
+  // Lighthouse's "slow 4G" with a processor four times slower than this one.
+  await session.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: 150,
+    downloadThroughput: (1.6 * 1024 * 1024) / 8,
+    uploadThroughput: (750 * 1024) / 8,
+  });
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await stocka.open();
+  const paint = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) =>
+        new PerformanceObserver((list) => resolve(list.getEntries().at(-1)!.startTime)).observe({
+          type: 'largest-contentful-paint',
+          buffered: true,
+        }),
+      ),
+  );
+  expect(paint).toBeLessThan(800);
+});
+
+test('a lookup takes less than 150 ms, and less than 50 ms from memory', async ({ page, stocka }) => {
+  await stocka.open();
+  const stocks = [
+    ['AAPL', 'Apple Inc.', '273.55'],
+    ['MSFT', 'Microsoft Corporation', '486.21'],
+    ['GOOG', 'Alphabet Inc.', '311.04'],
+    ['SPY', 'SPDR S&P 500 ETF', '689.12'],
+    ['BRK-B', 'Berkshire Hathaway Inc.', '502.30'],
+  ] as const;
+  for (let round = 0; round < 2; round++) {
+    for (const stock of stocks) {
+      await stocka.lookUp(stock[0]);
+      await stocka.expectQuote(stock[1], stock[2]);
+    }
+  }
+  const times = await lookupTimes(page);
+  expect(times).toHaveLength(10);
+  expect(median(times.slice(0, 5))).toBeLessThan(150);
+  expect(median(times.slice(5))).toBeLessThan(50);
+});
+
+test('zooming through 46 years never blocks the page', async ({ page, stocka }) => {
+  await stocka.open('/?symbol=AAPL&range=max');
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => {
+    const blocked: number[] = [];
+    Object.assign(window, { blocked });
+    new PerformanceObserver((list) => blocked.push(...list.getEntries().map(({ duration }) => duration))).observe({
+      type: 'longtask',
+    });
+  });
+  const { x, y } = await stocka.pointOnChart(0.6);
+  await page.mouse.move(x, y);
+  const drawing: number[] = [];
+  for (let step = 0; step < 60; step++) {
+    await page.mouse.wheel(0, step < 30 ? -120 : 120);
+    if (step % 5 === 0) {
+      const timing = await page.getByTestId('timing').innerText();
+      drawing.push(Number(/drawn in ([\d.]+) ms/.exec(timing)![1]));
+    }
+  }
+  expect(await page.evaluate(() => (window as unknown as { blocked: number[] }).blocked)).toEqual([]);
+  // A screen that shows 60 pictures per second leaves 16.7 ms for each.
+  expect(median(drawing)).toBeLessThan(8);
+});
+
+test('looking up stocks all day does not fill the memory', async ({ page, stocka }) => {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Performance.enable');
+  const measure = async () => {
+    await session.send('HeapProfiler.collectGarbage');
+    const { metrics } = await session.send('Performance.getMetrics');
+    const read = (name: string) => metrics.find((metric) => metric.name === name)!.value;
+    return { nodes: read('Nodes'), listeners: read('JSEventListeners'), heap: read('JSHeapUsedSize') };
+  };
+  const visit = async (rounds: number) => {
+    for (let round = 0; round < rounds; round++) {
+      for (const [symbol, name, price] of [
+        ['MSFT', 'Microsoft Corporation', '486.21'],
+        ['ZZZZ', '', ''],
+        ['AAPL', 'Apple Inc.', '273.55'],
+      ]) {
+        await stocka.lookUp(symbol);
+        if (name) await stocka.expectQuote(name, price);
+        else await expect(page.getByRole('alert')).toBeVisible();
+      }
+    }
+  };
+  await stocka.open();
+  await visit(3);
+  const before = await measure();
+  await visit(12);
+  const after = await measure();
+  expect(after.nodes - before.nodes).toBeLessThan(50);
+  expect(after.listeners - before.listeners).toBeLessThan(10);
+  expect(after.heap - before.heap).toBeLessThan(2_000_000);
+});
+
+test('a page that nobody touches does nothing', async ({ page, stocka }) => {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Performance.enable');
+  const busy = async () => {
+    const { metrics } = await session.send('Performance.getMetrics');
+    return metrics.find(({ name }) => name === 'ScriptDuration')!.value * 1000;
+  };
+  await stocka.open('/?symbol=AAPL');
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  // As soon as everything has arrived, there is a whole second without any script.
+  await expect
+    .poll(async () => {
+      const before = await busy();
+      await page.waitForTimeout(1_000);
+      return (await busy()) - before;
+    })
+    .toBe(0);
+});

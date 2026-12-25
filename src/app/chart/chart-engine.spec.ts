@@ -1,0 +1,380 @@
+import {
+  changeColorScheme,
+  changeResolution,
+  contextOf,
+  installFakeCanvas,
+  resizeTo,
+} from '../../testing/fake-canvas';
+import { barsAt, chartData, tradingMinutes, weekdays } from '../../testing/sample-bars';
+import { ChartEngine } from './chart-engine';
+import type { ChartData } from './chart-data';
+import { fitViewport } from './viewport';
+import type { Viewport } from './viewport';
+
+const year = chartData(barsAt(weekdays('2026-01-01', '2026-12-23')));
+const COUNT = year.time.length;
+
+let host: HTMLElement;
+let strip: HTMLElement;
+let engine: ChartEngine;
+let frames: FrameRequestCallback[];
+let views: Viewport[];
+let cursors: (number | null)[];
+let timings: number[];
+
+beforeEach(() => {
+  installFakeCanvas();
+  frames = [];
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => void delete frames[id - 1]);
+  vi.stubGlobal('devicePixelRatio', 1);
+  views = [];
+  cursors = [];
+  timings = [];
+  host = document.createElement('div');
+  strip = document.createElement('div');
+  document.body.replaceChildren(host, strip);
+  engine = new ChartEngine(host, strip, {
+    viewChanged: (view) => views.push(view),
+    cursorChanged: (index) => cursors.push(index),
+    drawn: (milliseconds) => timings.push(milliseconds),
+  });
+  resizeTo(800, 400);
+});
+
+afterEach(() => engine.destroy());
+
+const plot = () => contextOf(host.children[0]);
+const overlay = () => contextOf(host.children[1]);
+const view = () => views[views.length - 1];
+const cursor = () => cursors[cursors.length - 1];
+
+/** Runs everything that waits for the next animation frame. */
+function nextFrame(): number {
+  const due = frames.filter(Boolean);
+  frames = [];
+  for (const callback of due) callback(0);
+  return due.length;
+}
+
+function show(data: ChartData, from = 0): void {
+  engine.setData(data, fitViewport(from, data.time.length, data.time.length));
+}
+
+const wheel = (deltaY: number, clientX = 400) =>
+  host.dispatchEvent(new WheelEvent('wheel', { deltaY, clientX, cancelable: true }));
+const press = (key: string, init: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent('keydown', { key, cancelable: true, ...init });
+  host.dispatchEvent(event);
+  nextFrame();
+  return event;
+};
+const hover = (clientX: number, clientY = 100) =>
+  host.dispatchEvent(new PointerEvent('pointermove', { clientX, clientY }));
+
+describe('drawing', () => {
+  it('shows new data right away, without waiting for a frame', () => {
+    const before = plot().repaints;
+    show(year);
+    expect(plot().repaints).toBe(before + 1);
+    expect(plot().texts()).toContain(`${99 + COUNT}.00`);
+    expect(view()).toEqual({ from: 0, to: COUNT });
+    expect(nextFrame()).toBe(0);
+  });
+
+  it('waits for its size when the data comes first', () => {
+    const early = new ChartEngine(host, strip, {
+      viewChanged() {},
+      cursorChanged() {},
+      drawn: (milliseconds) => timings.push(milliseconds),
+    });
+    early.setData(year, { from: 0, to: COUNT });
+    expect(timings).toEqual([]);
+    resizeTo(640, 300);
+    expect(timings).toHaveLength(1);
+    early.destroy();
+  });
+
+  it('draws once per frame, however many events arrive', () => {
+    show(year);
+    const before = plot().repaints;
+    for (let i = 0; i < 25; i++) wheel(-20);
+    expect(plot().repaints).toBe(before);
+    expect(nextFrame()).toBe(1);
+    expect(plot().repaints).toBe(before + 1);
+    expect(views).toHaveLength(2);
+  });
+
+  it('does not redraw the chart to move the crosshair', () => {
+    show(year);
+    const before = [plot().repaints, overlay().repaints];
+    hover(300);
+    nextFrame();
+    expect(plot().repaints).toBe(before[0]);
+    expect(overlay().repaints).toBe(before[1] + 1);
+  });
+
+  it('is sharp on a high-resolution screen', () => {
+    show(year);
+    vi.stubGlobal('devicePixelRatio', 2);
+    resizeTo(500, 300);
+    const canvas = host.children[0] as HTMLCanvasElement;
+    expect([canvas.width, canvas.height]).toEqual([1_000, 600]);
+  });
+
+  it('is drawn again at once when the window moves to a screen with another resolution', () => {
+    show(year);
+    const history = contextOf(strip.children[0]);
+    for (const ratio of [2, 3, 1.5]) {
+      const before = [plot().repaints, history.repaints];
+      changeResolution(ratio);
+      expect((host.children[0] as HTMLCanvasElement).width).toBe(800 * ratio);
+      expect((strip.children[0] as HTMLCanvasElement).width).toBe(800 * ratio);
+      expect(plot().repaints).toBeGreaterThan(before[0]);
+      expect(history.repaints).toBeGreaterThan(before[1]);
+    }
+  });
+
+  it('follows a change of the colour scheme', () => {
+    show(year);
+    host.style.setProperty('--accent', 'rgb(1, 2, 3)');
+    changeColorScheme();
+    expect(plot().find('stroke', 'rgb(1, 2, 3)')).toBeDefined();
+  });
+
+  it('switches to candles', () => {
+    host.style.setProperty('--candle-up', 'green');
+    changeColorScheme();
+    show(year);
+    engine.setStyle('candles');
+    nextFrame();
+    expect(plot().find('fill', 'green')).toBeDefined();
+    engine.setStyle('candles');
+    expect(nextFrame()).toBe(0);
+  });
+
+  it('draws nothing while it is hidden', () => {
+    resizeTo(0, 0);
+    show(year);
+    expect(timings).toEqual([]);
+    expect(() => {
+      hover(10);
+      wheel(-100);
+      engine.zoomIn();
+      nextFrame();
+    }).not.toThrow();
+  });
+});
+
+describe('zooming and panning', () => {
+  it('zooms with the wheel and stops at the full history', () => {
+    show(year);
+    wheel(-300, 0);
+    nextFrame();
+    expect(view().from).toBe(0);
+    expect(view().to).toBeLessThan(COUNT);
+    wheel(5_000);
+    nextFrame();
+    expect(view()).toEqual({ from: 0, to: COUNT });
+    wheel(100);
+    expect(nextFrame()).toBe(0);
+  });
+
+  it('keeps the newest bar in place when zooming with the buttons', () => {
+    show(year);
+    engine.zoomIn();
+    nextFrame();
+    expect(view().to).toBe(COUNT);
+    engine.zoomOut();
+    nextFrame();
+    expect(view()).toEqual({ from: 0, to: COUNT });
+  });
+
+  it('zooms around the middle when the newest bar is out of sight', () => {
+    engine.setData(year, { from: 50, to: 150 });
+    engine.zoomIn();
+    nextFrame();
+    expect(view().from + view().to).toBeCloseTo(200);
+  });
+
+  it('drags the content with the pointer', () => {
+    engine.setData(year, { from: 100, to: 200 });
+    host.dispatchEvent(new PointerEvent('pointerdown', { clientX: 300, pointerId: 1 }));
+    host.dispatchEvent(new PointerEvent('pointermove', { clientX: 400, pointerId: 1 }));
+    nextFrame();
+    expect(view().from).toBeLessThan(100);
+    expect(view().to - view().from).toBe(100);
+  });
+
+  it('goes back to the time frame on a double click', () => {
+    engine.setData(year, { from: 100, to: 200 });
+    engine.zoomIn();
+    nextFrame();
+    host.dispatchEvent(new MouseEvent('dblclick'));
+    nextFrame();
+    expect(view()).toEqual({ from: 100, to: 200 });
+  });
+
+  it('follows the strip below', () => {
+    engine.setData(year, { from: 100, to: 200 });
+    strip.dispatchEvent(new PointerEvent('pointerdown', { clientX: 10, pointerId: 1 }));
+    strip.dispatchEvent(new PointerEvent('pointermove', { clientX: 200, pointerId: 1 }));
+    nextFrame();
+    expect(view().from).toBeCloseTo((10 / 800) * COUNT);
+    expect(view().to).toBeCloseTo((200 / 800) * COUNT);
+  });
+});
+
+describe('update', () => {
+  const recent = chartData(barsAt(weekdays('2025-12-23', '2026-12-23')));
+  const full = chartData(barsAt(weekdays('2006-12-22', '2026-12-23')));
+  const added = full.time.length - recent.time.length;
+
+  it('adds older bars without moving anything on screen', () => {
+    engine.setData(recent, { from: 40, to: 140 });
+    hover(300);
+    nextFrame();
+    const label = overlay().texts();
+    const index = cursor()!;
+    engine.update(full);
+    expect(view()).toEqual({ from: 40 + added, to: 140 + added });
+    expect(cursor()).toBe(index + added);
+    expect(overlay().texts()[1]).toBe(label[1]);
+  });
+
+  it('still resets to the time frame, and can now zoom out further', () => {
+    engine.setData(recent, { from: 0, to: recent.time.length });
+    engine.update(full);
+    engine.zoomOut();
+    nextFrame();
+    expect(view().from).toBeLessThan(added);
+    engine.reset();
+    nextFrame();
+    expect(view()).toEqual({ from: added, to: full.time.length });
+  });
+
+  it('moves on to a new bar only when the newest one was visible', () => {
+    const before = chartData(barsAt(weekdays('2026-01-01', '2026-12-22')));
+    engine.setData(before, { from: COUNT - 101, to: COUNT - 1 });
+    engine.update(year);
+    expect(view()).toEqual({ from: COUNT - 100, to: COUNT });
+
+    engine.setData(before, { from: 50, to: 150 });
+    engine.update(year);
+    expect(view()).toEqual({ from: 50, to: 150 });
+  });
+
+  it('starts from the beginning when there was nothing before', () => {
+    engine.update(year);
+    expect(view()).toEqual({ from: 0, to: COUNT });
+  });
+});
+
+describe('crosshair', () => {
+  it('reports the bar under the pointer, once per bar', () => {
+    show(year);
+    cursors = [];
+    hover(300, 100);
+    hover(300, 120);
+    expect(cursors).toHaveLength(1);
+    host.dispatchEvent(new PointerEvent('pointerleave'));
+    expect(cursor()).toBeNull();
+  });
+
+  it('answers with the latest bar in the empty hours of a running day', () => {
+    const day = tradingMinutes(['2026-12-23'], 1);
+    show(chartData(barsAt(day.slice(0, 60)), { time: Float64Array.from(day), intraday: true }));
+    hover(700);
+    expect(cursor()).toBe(59);
+  });
+
+  it('disappears when other data is shown', () => {
+    show(year);
+    hover(300);
+    show(chartData(barsAt(weekdays('2026-06-01', '2026-12-23'))));
+    expect(cursor()).toBeNull();
+  });
+});
+
+describe('keyboard', () => {
+  it('starts at the newest visible bar and walks from there', () => {
+    engine.setData(year, { from: 100, to: 200 });
+    press('ArrowLeft');
+    expect(cursor()).toBe(199);
+    press('ArrowLeft');
+    expect(cursor()).toBe(198);
+    press('ArrowRight');
+    expect(cursor()).toBe(199);
+  });
+
+  it('scrolls along when the crosshair would leave the screen', () => {
+    engine.setData(year, { from: 100, to: 200 });
+    press('ArrowRight');
+    press('ArrowRight');
+    expect(cursor()).toBe(200);
+    expect(view()).toEqual({ from: 101, to: 201 });
+    press('Home');
+    expect(cursor()).toBe(0);
+    expect(view()).toEqual({ from: 0, to: 100 });
+    press('End');
+    expect(cursor()).toBe(COUNT - 1);
+    expect(view().to).toBe(COUNT);
+  });
+
+  it('takes bigger steps with Page Up and Page Down', () => {
+    engine.setData(year, { from: 100, to: 200 });
+    press('ArrowLeft');
+    press('PageDown');
+    expect(cursor()).toBe(189);
+    press('PageUp');
+    expect(cursor()).toBe(199);
+  });
+
+  it('zooms and resets', () => {
+    show(year);
+    press('+');
+    expect(view().from).toBeGreaterThan(0);
+    press('-');
+    expect(view().from).toBe(0);
+    press('=');
+    press('0');
+    expect(view()).toEqual({ from: 0, to: COUNT });
+  });
+
+  it('hides the crosshair with Escape and when the focus leaves', () => {
+    show(year);
+    press('ArrowLeft');
+    press('Escape');
+    expect(cursor()).toBeNull();
+    press('ArrowLeft');
+    host.dispatchEvent(new FocusEvent('blur'));
+    expect(cursor()).toBeNull();
+  });
+
+  it('leaves all other keys to the browser', () => {
+    show(year);
+    expect(press('ArrowLeft').defaultPrevented).toBe(true);
+    expect(press('Tab').defaultPrevented).toBe(false);
+    expect(press('toString').defaultPrevented).toBe(false);
+    expect(press('0', { ctrlKey: true }).defaultPrevented).toBe(false);
+  });
+
+  it('does nothing without bars', () => {
+    show(chartData(barsAt([])));
+    expect(press('ArrowLeft').defaultPrevented).toBe(false);
+  });
+});
+
+it('stops everything when it is destroyed', () => {
+  show(year);
+  wheel(-100);
+  engine.destroy();
+  expect(nextFrame()).toBe(0);
+  const before = plot().repaints;
+  wheel(-100);
+  hover(10);
+  resizeTo(300, 200);
+  changeColorScheme();
+  expect(nextFrame()).toBe(0);
+  expect(plot().repaints).toBe(before);
+});

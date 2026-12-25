@@ -1,0 +1,77 @@
+import { SYMBOL_PATTERN, normalizeSymbol } from '../shared/api.ts';
+import type { Dataset } from '../shared/api.ts';
+import { ApiError } from './errors.ts';
+import { Payload } from './payload.ts';
+import { SwrCache } from './swr-cache.ts';
+import type { CachePolicy, CacheState } from './swr-cache.ts';
+import type { YahooClient } from './yahoo/client.ts';
+import { normalizeChart, normalizeDetails, normalizeSearch } from './yahoo/normalize.ts';
+
+const SECOND = 1_000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+
+/** Prices go stale quickly, but an old answer now beats a new one in half a second. */
+const POLICY = {
+  chart: { freshMs: 30 * SECOND, staleMs: 10 * MINUTE },
+  details: { freshMs: 5 * MINUTE, staleMs: HOUR },
+  search: { freshMs: 24 * HOUR, staleMs: 24 * HOUR },
+} satisfies Record<string, CachePolicy>;
+
+export interface Answer {
+  readonly value: Payload;
+  readonly state: CacheState;
+}
+
+/** Market data, normalised, cached and ready to be written to a socket. */
+export class Market {
+  readonly #yahoo: YahooClient;
+  readonly #cache: SwrCache<Payload>;
+
+  constructor(yahoo: YahooClient, cache = new SwrCache<Payload>(500)) {
+    this.#yahoo = yahoo;
+    this.#cache = cache;
+  }
+
+  chart(symbol: string, dataset: Dataset): Promise<Answer> {
+    return this.#cache.get(`chart:${dataset}:${symbol}`, POLICY.chart, async () => {
+      const chart = normalizeChart(await this.#yahoo.chart(symbol, dataset));
+      // The headline comes from the year, so that one is useful even without a single bar.
+      if (chart.bars.t.length === 0 && dataset !== '1y') {
+        throw new ApiError('not_found', 'Yahoo has no prices for this time frame.');
+      }
+      return Payload.json(chart);
+    });
+  }
+
+  details(symbol: string): Promise<Answer> {
+    return this.#cache.get(`details:${symbol}`, POLICY.details, async () => {
+      const raw = await this.#yahoo.details(symbol).catch((error: unknown) => {
+        // Indices and currencies have no fundamentals. That is an answer, not a failure.
+        if (error instanceof ApiError && error.code === 'not_found') return null;
+        throw error;
+      });
+      return Payload.json(normalizeDetails(raw));
+    });
+  }
+
+  search(query: string): Promise<Answer> {
+    const key = query.toLowerCase();
+    return this.#cache.get(`search:${key}`, POLICY.search, async () => {
+      this.#anticipate(key);
+      return Payload.json(normalizeSearch(await this.#yahoo.search(key)));
+    });
+  }
+
+  /**
+   * Whoever types a symbol wants to see its chart next. Asking for that together with
+   * the suggestions means that it is often there before Enter is pressed.
+   */
+  #anticipate(text: string): void {
+    const symbol = normalizeSymbol(text);
+    // Longer words are names of companies, and Yahoo has no charts for those.
+    if (!SYMBOL_PATTERN.test(symbol) || /^[A-Z]{6,}$/.test(symbol)) return;
+    this.chart(symbol, '1y').catch(() => {});
+    this.#yahoo.prepareDetails();
+  }
+}

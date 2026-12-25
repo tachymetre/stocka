@@ -1,0 +1,65 @@
+import { Component, computed, input } from '@angular/core';
+import type { Quote } from '../../../shared/api';
+import { changeArrow, formatDateTime, formatPercent, formatPrice } from '../shared/format';
+
+/** Name, price and today's change. Keeps its size while the first quote is on its way. */
+@Component({
+  selector: 'app-headline',
+  template: `
+    <div>
+      <h1>{{ quote()?.name ?? symbol() }}</h1>
+      <p class="muted">{{ origin() }}</p>
+    </div>
+    <div class="price">
+      @if (quote(); as quote) {
+        <p>
+          <strong data-testid="price">{{ price() }}</strong>
+          <span class="muted">{{ quote.currency }}</span>
+          @if (change(); as change) {
+            <span
+              data-testid="change"
+              [class.up]="change.amount > 0"
+              [class.down]="change.amount < 0"
+            >
+              {{ change.text }}
+            </span>
+          }
+        </p>
+        <p class="muted">{{ asOf() }}</p>
+      } @else {
+        <p><strong class="muted">…</strong></p>
+        <p class="muted">Loading prices</p>
+      }
+    </div>
+  `,
+})
+export class Headline {
+  readonly symbol = input.required<string>();
+  readonly quote = input.required<Quote | null>();
+
+  protected readonly origin = computed(() => {
+    const quote = this.quote();
+    return quote ? [quote.symbol, quote.exchange].filter(Boolean).join(' · ') : '\u00a0';
+  });
+
+  protected readonly price = computed(() => {
+    const quote = this.quote();
+    return quote && formatPrice(quote.price, quote.decimals);
+  });
+
+  protected readonly change = computed(() => {
+    const quote = this.quote();
+    if (!quote?.previousClose || quote.previousClose < 0) return null;
+    const amount = quote.price - quote.previousClose;
+    const text = `${changeArrow(amount)} ${formatPrice(Math.abs(amount), quote.decimals)} (${formatPercent(amount / quote.previousClose)})`;
+    return { amount, text };
+  });
+
+  protected readonly asOf = computed(() => {
+    const quote = this.quote();
+    if (!quote) return '';
+    const now = Date.now() / 1000;
+    const isOpen = quote.session && now >= quote.session.start && now < quote.session.end;
+    return `${isOpen ? 'Market open' : 'Market closed'} · ${formatDateTime(quote.time)} ${quote.zone}`;
+  });
+}

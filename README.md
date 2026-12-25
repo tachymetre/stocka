@@ -1,70 +1,213 @@
 # Stocka — Stock symbol lookup
 
-**Stocka** is a small web application built with [Angular](https://angular.dev/) and [D3](https://d3js.org/) that lets you look up a stock symbol, visualize its recent price history, and download a quote summary as a CSV file.
+[![Tests](https://github.com/tachymetre/stocka/actions/workflows/test.yml/badge.svg)](https://github.com/tachymetre/stocka/actions/workflows/test.yml)
 
-Market data is provided by [Alpha Vantage](https://www.alphavantage.co/).
+Type a ticker symbol, press Enter, and see the stock: price chart, highs and lows, key figures and
+price history. **Stocka** is a small portfolio project with one priority: speed.
 
-## Prerequisites
+It is built with [Angular](https://angular.dev/) 22 (zoneless, signals) and a small
+[Node.js](https://nodejs.org/) server without any dependencies. Prices come from Yahoo Finance.
 
-- [Node.js](https://nodejs.org/) `^22.22.3 || ^24.15.0 || >=26.0.0` (see [.nvmrc](.nvmrc))
-- npm 10+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/stock-dark.webp">
+  <img src="docs/stock-light.webp" alt="Apple's price chart over one year with the values of one day above it, zoom buttons, volume bars and a strip with the whole history">
+</picture>
+
+<sub>Real prices, on the evening of December 24, 2026.</sub>
 
 ## Getting started
+
+You need Node.js `^22.22.3 || ^24.15.0 || >=26.0.0` (see [.nvmrc](.nvmrc)). There is no API key to
+apply for.
 
 ```bash
 git clone https://github.com/tachymetre/stocka.git
 cd stocka
-nvm use          # optional, picks the Node version from .nvmrc
 npm install
 npm start
 ```
 
-The app is served at `http://localhost:4200/`.
+This opens `http://localhost:4200/`. Without internet, or when Yahoo has a bad day, use
+`npm run start:offline`: the same app and the same server, with simulated prices. The server uses
+port 3000. If that is taken, set the environment variable `API_PORT` to another number.
 
-### API key
+To see it at full speed, run the production build at `http://localhost:3000/`:
 
-Alpha Vantage requires an API key. The repository ships with the public `demo` key, which only
-works for a couple of sample requests. Claim a free key at
-<https://www.alphavantage.co/support/#api-key> and set it in
-[src/environments/environment.ts](src/environments/environment.ts):
-
-```ts
-alphaVantageApiKey: 'YOUR_KEY_HERE',
+```bash
+npm run build
+npm run serve
 ```
 
-> Any key bundled into a browser application is publicly readable. For anything beyond local
-> development, proxy the API through a backend that holds the key.
+| Command                 | Description                                                    |
+| ----------------------- | -------------------------------------------------------------- |
+| `npm start`             | Server and app for development, with live reload               |
+| `npm run start:offline` | The same with simulated prices                                 |
+| `npm run build`         | Production build into `dist/stocka`                            |
+| `npm run serve`         | Serve the production build and the API                         |
+| `npm test`              | Type checks, unit, component and server tests                  |
+| `npm run e2e`           | End-to-end tests in Chromium                                   |
+| `npm run e2e:ui`        | The same, in Playwright's interactive window                   |
+| `npm run check:live`    | Ask the real Yahoo for one of everything and check the answers |
 
-## Available scripts
+## What it does
 
-| Command         | Description                                     |
-| --------------- | ----------------------------------------------- |
-| `npm start`     | Start the dev server and open the browser       |
-| `npm run build` | Production build into `dist/stocka`             |
-| `npm run watch` | Development build in watch mode                 |
-| `npm test`      | Run unit tests (Vitest, via `@angular/build`)   |
+- **Look up** stocks, funds, indices, currencies and cryptocurrencies by symbol or company name,
+  with suggestions while typing.
+- **Eight time frames** from one day to the full history, as a line or as candles.
+- **Zoom and move** with the wheel, by dragging, pinching, double-clicking, with buttons or the
+  keyboard, or by moving the window in the strip that shows the whole history.
+- **Highs, lows and change** of whatever is visible, and all values of the day under the pointer.
+- **Key figures**: day and 52-week range, volume, market cap, P/E, dividend, next earnings and more.
+- **Price history** as a table that follows the chart, and CSV downloads of what is on screen.
+- **Links** for each stock and time frame, Back and Forward, and links that open in new tabs.
+- **Dark mode, phones and screen readers.**
 
-## Project structure
+<img src="docs/phone.webp" width="280" alt="Microsoft as a candle chart over six months on a phone">
+
+## How fast it is
+
+Compared with the version before the rewrite, which drew SVG charts with D3 and used Bootstrap:
+
+|                                                     | Before  | After   |
+| --------------------------------------------------- | ------- | ------- |
+| Start page on a slow phone, until it can be read    | 1160 ms | 270 ms  |
+| Download for the start page                         | 125 KB  | 59 KB   |
+| JavaScript and CSS after unpacking                  | 522 KB  | 185 KB  |
+| Show the full history (46 years, 12,000 days)       | 204 ms  | 20 ms   |
+| One step of zooming in the full history             | 52 ms   | 1.8 ms  |
+
+In the running app, a stock that was looked up before takes 2 to 4 ms to draw again, so it is there
+with the next frame. A new one is on screen 25 to 40 ms after pressing Enter, plus the time that
+Yahoo needs to answer. Often nobody notices that time either, because the server already asks Yahoo
+while the symbol is being typed. With the real Yahoo and a third of a second between the last letter
+and Enter, a new stock was on screen after 31 ms; with 150 ms in between, after 98 ms. Zooming runs
+at 60 frames per second, no matter how many days are visible.
+
+[Lighthouse](https://developer.chrome.com/docs/lighthouse/) gives 100 of 100 points in every
+category, both for the start page and for a stock, on a phone and on a desktop.
+
+<details>
+<summary>How this was measured</summary>
+
+Production builds of both versions in Chromium 159 on the same machine, with simulated prices;
+medians of 5 to 7 runs. "Slow phone" is Chrome's throttling to 1.6 Mbit/s with 150 ms latency and a
+four times slower processor. The time is that of the largest contentful paint. "Show the full
+history" is the time from the click until the next frame is painted. For the old version, with
+11,600 days, it includes reading the prepared answer. A step of zooming counts script, style and
+layout. Lighthouse 13.9 ran with its default settings. The old version had no server of its own and
+was served with gzip; with Brotli, which the new server uses, its download would have been about
+106 KB.
+
+With the real Yahoo, 12 and 8 different stocks were typed, one letter every 130 ms. The times are
+medians, from pressing Enter until the chart was painted. Yahoo itself took 60 to 140 ms for a year
+of prices.
+
+</details>
+
+## Why it is fast
+
+**The page is there before the application.** The start page is prerendered with its styles inside,
+so the first response can be painted. A tiny inline script requests the prices of a linked stock
+while the browser is still downloading the application, so they can be part of its first picture.
+Typing and pressing Enter work from the first moment, too, because the search box is a plain HTML
+form.
+
+**The script is compiled while it downloads.** Usually, a browser compiles each function when it is
+first called. A comment in the first line, which the server adds, makes Chrome do all of that in the
+background. With a four times slower processor, a linked stock is on screen after 360 instead of
+510 ms.
+
+**Most of the work is done before Enter.** As soon as the letters in the search box could be a
+symbol, the server asks Yahoo for its chart, together with the suggestions. And the page for the
+first stock is built while the start page has nothing to do, so a lookup only has to fill it in.
+
+**The chart is a canvas.** It has no element per bar, draws at most once per frame, and combines the
+days that share a pixel into their high and low. That is why 46 years cost about as much as one, and
+why the S&P 500 since 1927, almost 25,000 days, is there 21 ms after the click. Everything around
+the chart, like the table, only follows when zooming pauses.
+
+**Few requests, little data.** The server sends whole numbers and only the difference between one day
+and the next. That makes 12,000 days 130 KB instead of 270 KB, both compressed. Everything from six
+months up is cut from the same data, so switching between those time frames needs no request at all.
+
+**Nobody waits twice.** The browser and the server each remember what they have seen, show it at
+once, and refresh it in the background. When ten people ask for the same stock at the same time,
+Yahoo is asked once. A remembered answer leaves the server in less than half a millisecond.
+
+**No library without a reason.** The whole application is 56 KB compressed. These are the things it
+does without, and what each of them added in an experiment (compressed):
+
+| Left out                    | Would have added | Instead                                       |
+| --------------------------- | ---------------- | --------------------------------------------- |
+| AG Grid, smallest setup     | 190 KB           | A table that only creates the visible rows    |
+| Lightweight Charts          | 49 KB            | A chart engine for exactly this purpose       |
+| Angular Router              | 24 KB            | The address bar as the only state             |
+| Angular Forms               | 14 KB            | One HTML form                                 |
+| Hydration                   | 14 KB            | Replacing the small prerendered page          |
+| Angular HttpClient          | 8 KB             | `fetch`                                       |
+| `Intl.NumberFormat`         | 11 to 15 ms      | A few lines, tested against `Intl`            |
+
+A size budget in [angular.json](angular.json) and the performance tests keep it that way.
+
+## How it is built
 
 ```
-stocka/
-  public/                                   --> static assets copied verbatim into the build
-  src/
-    app/
-      components/
-        stock/stock.component.ts            --> symbol input, CSV download
-        stock-visualizer/…component.ts      --> D3 price/average chart with brush zoom
-      services/stock.service.ts             --> Alpha Vantage client
-      app.component.ts                      --> root component
-      app.config.ts                         --> application providers
-    environments/environment.ts             --> API key and base URL
-    index.html
-    main.ts
-    styles.css
-  angular.json
-  tsconfig*.json
-  package.json
+server/        Node server: API, cache, compression, static files
+  yahoo/         everything that knows about Yahoo: session, limits, formats, time zones
+shared/        what both sides agree on: the API and the compact price format
+src/app/
+  chart/         the canvas chart engine and its Angular component
+  data/          requests, memory, and the store that drives the page
+  quote/         headline, key figures, price history
+  search/        search box and links
+testing/       a simulated Yahoo for tests and for working offline
+e2e/           end-to-end tests
 ```
+
+The browser never talks to Yahoo itself, because Yahoo does not allow requests from other websites.
+The server also makes the data easier to use: it removes gaps, duplicates and rounding errors,
+completes the latest day, which Yahoo leaves unfinished for hours after the closing bell, converts
+times to those of the exchange, and turns every failure into a message that makes sense.
+
+## Tests
+
+`npm test` runs more than 500 tests in about ten seconds:
+
+- **Unit tests** for all calculations. Some of them do not check examples but rules, with a hundred
+  or more random cases each: zooming never leaves the data, decoding returns what was encoded,
+  prices look exactly like those of `Intl`.
+- **Component tests** for each part of the page and for the page as a whole.
+- **Integration tests** for the server with real connections to a simulated Yahoo that also
+  misbehaves: it hangs, breaks off in the middle of an answer, limits requests, sends HTML instead
+  of data, and lets sessions expire.
+
+`npm run e2e` runs about 130 tests in about a minute, against the production build in a real
+browser. The first time, get that browser with `npx playwright install chromium`. The main flows were
+also compared in Firefox 162 and WebKitGTK 2.52, which shares its engine with Safari: every value on
+the page was the same.
+
+GitHub runs all of these tests for every pull request and every change of `master`, see
+[test.yml](.github/workflows/test.yml).
+
+| File                                                     | What it covers                                                                    |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [smoke](e2e/smoke.spec.ts)                               | Every example opens, nothing is loaded from elsewhere, readable without scripts   |
+| [lookup](e2e/lookup.spec.ts)                             | The way from a ticker to all its figures, suggestions, links, history             |
+| [chart](e2e/chart.spec.ts)                               | Time frames, every way to zoom and move, reading values, candles, dark mode       |
+| [downloads](e2e/downloads.spec.ts)                       | The contents of the CSV files                                                     |
+| [trouble](e2e/trouble.spec.ts)                           | Unknown symbols, attacks, outages, no connection, answers in the wrong order      |
+| [phone](e2e/phone.spec.ts)                               | Touch gestures, narrow screens                                                    |
+| [accessibility](e2e/accessibility.spec.ts)               | Automatic checks in light and dark, keyboard, screen readers, large text          |
+| [performance](e2e/performance.spec.ts)                   | Size, speed, nothing jumps, no memory leaks, no work while idle                   |
+
+## Where the prices come from
+
+Yahoo Finance has the most complete free data, without a key. But its API is not official: it can
+change or refuse to answer at any time, and it is meant for personal use. When something looks wrong,
+`npm run check:live` tells what has changed. All code that knows about Yahoo is in
+[server/yahoo](server/yahoo), so another source could take its place.
+
+Prices can be delayed and are not investment advice.
 
 ## License
 
