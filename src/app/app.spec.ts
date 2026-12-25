@@ -57,8 +57,6 @@ describe('App', () => {
   });
 
   it('remembers a stock, and goes back to the list without loading the page again', async () => {
-    const scrollTo = vi.fn();
-    vi.stubGlobal('scrollTo', scrollTo);
     server.stock({ symbol: 'NVDA', name: 'NVIDIA Corporation', price: 180.5, previousClose: 190 });
     await lookUp('nvda');
     find(page, 'button', '☆ Watch').click();
@@ -69,7 +67,6 @@ describe('App', () => {
     expect(history.length).toBe(visits + 1);
     expect(textOf(find(page, 'h1'))).toBe('Look up a stock');
     expect(textOf(find(page, '.watchlist li a'))).toBe('NVDA NVIDIA Corporation 180.50 USD ▼ 5.00%');
-    expect(scrollTo).toHaveBeenCalledWith(0, 0);
     // Ready for the next symbol, and nothing of the last one is left.
     const field = find<HTMLInputElement>(page, '#symbol');
     expect(document.activeElement).toBe(field);

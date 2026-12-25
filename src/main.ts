@@ -1,4 +1,9 @@
-import { inject, provideAppInitializer, provideBrowserGlobalErrorListeners } from '@angular/core';
+import {
+  ApplicationRef,
+  inject,
+  provideAppInitializer,
+  provideBrowserGlobalErrorListeners,
+} from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { App } from './app/app';
 import { QuoteStore } from './app/data/quote-store';
@@ -18,7 +23,12 @@ bootstrapApplication(App, {
       const store = inject(QuoteStore);
       // The first lookup started when the page was opened.
       store.openLocation(0);
-      window.addEventListener('popstate', () => store.openLocation());
+      const app = inject(ApplicationRef);
+      window.addEventListener('popstate', () => {
+        store.openLocation();
+        // The browser is about to scroll to where someone has left this page. It has to be there.
+        app.tick();
+      });
     }),
   ],
 })

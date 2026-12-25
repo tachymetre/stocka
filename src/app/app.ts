@@ -67,7 +67,6 @@ export class App {
     if (!isPlainClick(event) || !this.store.lookup()) return;
     event.preventDefault();
     this.store.goHome();
-    scrollTo(0, 0);
     // Ready for typing, as after loading the page. On a phone, the keyboard would cover the list.
     if (matchMedia('(pointer: coarse)').matches) return;
     document.querySelector<HTMLInputElement>('#symbol')?.focus();

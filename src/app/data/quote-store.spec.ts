@@ -390,6 +390,21 @@ describe('QuoteStore', () => {
       await settle();
     });
 
+    it('shows every new page from its top, but nothing moves for another time frame', async () => {
+      store.lookUp('AAPL');
+      expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+      await settle();
+      store.lookUp('AAPL', '5y');
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      store.lookUp('MSFT');
+      expect(scrollTo).toHaveBeenCalledTimes(2);
+      store.goHome();
+      expect(scrollTo).toHaveBeenCalledTimes(3);
+      // After Back and Forward, the browser goes to where someone has been before.
+      store.openLocation();
+      expect(scrollTo).toHaveBeenCalledTimes(3);
+    });
+
     it('leads back to the start page', async () => {
       store.lookUp('AAPL');
       await settle();
