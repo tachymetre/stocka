@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './stocka';
+import { TRADING, expect, test } from './stocka';
 
 // The limits are about three times what a laptop needs. They are not records to
 // break, but alarms for the day someone makes this slow.
@@ -107,15 +107,18 @@ for (const [name, path, ...watched] of [
   }
 }
 
-for (const [name, path] of [
+for (const [name, path, time] of [
   ['the examples', '/'],
   ['a stock with a long name', '/?symbol=MSFT'],
   ['four stocks', '/?symbol=MSFT&compare=AAPL+GOOG+SPY'],
   ['an unknown symbol', '/?symbol=ZZZZ'],
+  ['a watchlist in an open market', '/', TRADING],
+  ['a stock in an open market', '/?symbol=MSFT', TRADING],
 ] as const) {
   for (const [width, height] of [[1280, 800], [768, 1024], [390, 844]] as const) {
     test(`nothing jumps when slow answers arrive: ${name}, ${width} px`, async ({ page, stocka }) => {
       await page.setViewportSize({ width, height });
+      if (time) await stocka.setClock(time);
       const release = await stocka.hold('**/api/**');
       await stocka.open(path);
       // Until now, the page had to do without any prices.
@@ -123,6 +126,7 @@ for (const [name, path] of [
       release();
       await page.waitForLoadState('networkidle');
       await nextPaint(page);
+      if (time) await expect(stocka.live).toBeVisible();
       expect(await layoutShifts(page)).toBe(0);
     });
   }
@@ -267,6 +271,56 @@ test('looking up stocks all day does not fill the memory', async ({ page, stocka
   expect(after.nodes - before.nodes).toBeLessThan(50);
   expect(after.listeners - before.listeners).toBeLessThan(10);
   expect(after.heap - before.heap).toBeLessThan(2_000_000);
+});
+
+test('new prices do not hold up the page', async ({ page, stocka }) => {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Performance.enable');
+  const busy = async () => {
+    const { metrics } = await session.send('Performance.getMetrics');
+    const kinds = ['ScriptDuration', 'RecalcStyleDuration', 'LayoutDuration'];
+    return metrics.reduce((sum, { name, value }) => sum + (kinds.includes(name) ? value * 1000 : 0), 0);
+  };
+  await stocka.setClock(TRADING);
+  await stocka.open('/?symbol=AAPL&compare=MSFT+GOOG+SPY&range=max');
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  await page.waitForLoadState('networkidle');
+  const times: number[] = [];
+  for (let price = 280; price < 287; price++) {
+    await stocka.trade({ AAPL: price, MSFT: price, GOOG: price, SPY: price });
+    const before = await busy();
+    await stocka.skip(15);
+    await expect(stocka.price).toHaveText(`${price}.00`);
+    await nextPaint(page);
+    times.push((await busy()) - before);
+  }
+  // About 7 ms on a computer of today, and never more than two frames.
+  expect(median(times)).toBeLessThan(33);
+});
+
+test('following the market all day does not fill the memory', async ({ page, stocka }) => {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Performance.enable');
+  const megabytes = async () => {
+    await session.send('HeapProfiler.collectGarbage');
+    const { metrics } = await session.send('Performance.getMetrics');
+    return metrics.find(({ name }) => name === 'JSHeapUsedSize')!.value / 1e6;
+  };
+  await stocka.setClock(TRADING);
+  await stocka.open('/?symbol=AAPL&range=max');
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  const follow = async (from: number, to: number) => {
+    for (let price = from; price < to; price++) {
+      await stocka.trade({ AAPL: price });
+      // The market closes in half an hour, but its last prices take another one.
+      await stocka.skip(15);
+      await expect(stocka.price).toHaveText(`${price}.00`);
+    }
+  };
+  await follow(200, 220);
+  const before = await megabytes();
+  await follow(220, 300);
+  expect((await megabytes()) - before).toBeLessThan(1);
 });
 
 test('a page that nobody touches does nothing', async ({ page, stocka }) => {

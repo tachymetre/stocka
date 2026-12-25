@@ -1,9 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './stocka';
-
-/** Half an hour before the closing bell in New York. The simulated prices are those of that day. */
-const TRADING = new Date('2026-12-23T20:30:00Z');
-const EVENING = new Date('2026-12-24T01:00:00Z');
+import { TRADING, expect, test } from './stocka';
 
 /** The stocks whose prices the page asks for from now on, or `list` for the whole watchlist. */
 function watchRequests(page: Page): string[] {
@@ -44,6 +40,8 @@ test.describe('while the market is open', () => {
     await stocka.skip(15);
     await expect(stocka.price).toHaveText('270.00');
     await expect(page.getByTestId('change')).toHaveText('▼ 7.95 (2.86%)');
+    // Nobody wants to have every single price read out.
+    await expect(page.getByRole('status')).toHaveText('Apple Inc., 273.55 USD');
   });
 
   test('so does a chart of today, together with the stocks in it', async ({ page, stocka }) => {
@@ -198,7 +196,7 @@ test.describe('while the market is open', () => {
 
 test.describe('when the market is closed', () => {
   test('nothing pretends to be live', async ({ page, stocka }) => {
-    await stocka.setClock(EVENING);
+    await stocka.setClock(new Date('2026-12-24T01:00:00Z'));
     await stocka.open('/?symbol=AAPL');
     await stocka.expectQuote('Apple Inc.', '273.55');
     await expect(page.getByText('Market closed · Dec 23, 2026, 4:00 PM EST')).toBeVisible();

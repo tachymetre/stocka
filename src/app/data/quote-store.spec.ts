@@ -450,6 +450,14 @@ describe('QuoteStore', () => {
       expect(server.countOf(chartUrl('AAPL', 'max'))).toBe(1);
     });
 
+    it.each(['6m', '5y', 'max'] as const)('never loads the whole history again for %s', async (frame) => {
+      store.changeFrame(frame);
+      await settle();
+      trade('AAPL', 274, 15);
+      expect(await requestsDuring(() => store.refresh())).toEqual([YEAR]);
+      expect(store.quote()!.price).toBe(274);
+    });
+
     it('takes the headline from the same answer as the chart', async () => {
       store.changeFrame('1d');
       await settle();

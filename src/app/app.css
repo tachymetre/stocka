@@ -953,8 +953,10 @@ app-key-stats dd {
     padding-block: 8px;
   }
 
+  /* As high as a line of text, also before there is any. */
   .watchlist .price,
   .watchlist .change {
+    min-height: 1.5rem;
     text-align: left;
     white-space: normal;
   }

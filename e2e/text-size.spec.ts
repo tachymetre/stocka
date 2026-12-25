@@ -96,6 +96,16 @@ for (const [name, path, last] of [
   }
 }
 
+test('the watchlist does not grow when its prices arrive', async ({ page, stocka }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const release = await stocka.hold('**/api/overview?*');
+  await stocka.open();
+  const before = await stocka.watched.last().boundingBox();
+  release();
+  await expect(stocka.line('BTC-USD').locator('.change')).toHaveText(/%/);
+  expect(await stocka.watched.last().boundingBox()).toEqual(before);
+});
+
 for (const width of [1280, 390]) {
   test(`menus have room for large text on ${width} pixels`, async ({ page, stocka }) => {
     await page.setViewportSize({ width, height: 900 });

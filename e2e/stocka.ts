@@ -12,6 +12,9 @@ declare global {
   }
 }
 
+/** Half an hour before the closing bell in New York, on the day that the simulated prices are from. */
+export const TRADING = new Date('2026-12-23T20:30:00Z');
+
 /** The page as the people who use it know it. */
 export class Stocka {
   readonly page: Page;
