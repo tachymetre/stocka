@@ -98,8 +98,9 @@ new server uses, its download would have been about 106 KB.
 
 **The page is there before the application.** The start page is prerendered with its styles inside,
 so the first response can be painted. A tiny inline script requests the prices of a linked stock
-while the browser is still downloading the application. Typing and pressing Enter work from the first
-moment, too, because the search box is a plain HTML form.
+while the browser is still downloading the application, so they can be part of its first picture.
+Typing and pressing Enter work from the first moment, too, because the search box is a plain HTML
+form.
 
 **Most of the work is done before Enter.** As soon as the letters in the search box could be a
 symbol, the server asks Yahoo for its chart, together with the suggestions. And the page for the

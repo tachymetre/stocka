@@ -143,8 +143,37 @@ describe('MarketApi', () => {
   });
 
   describe('with a request that index.html has already sent', () => {
+    const send = async (url: string) => {
+      const response = await fetch(url);
+      return { ok: response.ok, text: await response.text() };
+    };
+    /** The application starts after the answer has come. */
+    const startLate = async (url: string) => {
+      const answer = send(url);
+      window.earlyChart = { url, answer, arrived: await answer };
+      TestBed.resetTestingModule();
+      api = TestBed.inject(MarketApi);
+    };
+    afterEach(() => delete window.earlyChart);
+
+    it('knows the prices from the start when they were faster', async () => {
+      await startLate(YEAR);
+      expect(api.peekChart('AAPL', '1y')?.quote.symbol).toBe('AAPL');
+      expect(window.earlyChart).toBeUndefined();
+      await api.chart('AAPL', '1y');
+      expect(server.countOf(YEAR)).toBe(1);
+    });
+
+    it('explains a failure that was faster, without asking again', async () => {
+      server.fail(YEAR, 'not_found', 404);
+      await startLate(YEAR);
+      expect(api.peekChart('AAPL', '1y')).toBeUndefined();
+      expect((await errorOf(api.chart('AAPL', '1y'))).code).toBe('not_found');
+      expect(server.countOf(YEAR)).toBe(1);
+    });
+
     it('uses its answer, but only once', async () => {
-      window.earlyChart = { url: YEAR, response: fetch(YEAR) };
+      window.earlyChart = { url: YEAR, answer: send(YEAR) };
       expect((await api.chart('AAPL', '1y')).quote.symbol).toBe('AAPL');
       expect(server.countOf(YEAR)).toBe(1);
       expect(window.earlyChart).toBeUndefined();
@@ -154,15 +183,14 @@ describe('MarketApi', () => {
     });
 
     it('ignores the answer to a different question', async () => {
-      window.earlyChart = { url: chartUrl('MSFT', '1y'), response: Promise.reject(new Error()) };
-      window.earlyChart.response.catch(() => {});
+      window.earlyChart = { url: chartUrl('MSFT', '1y'), answer: Promise.reject(new Error()) };
+      window.earlyChart.answer.catch(() => {});
       expect((await api.chart('AAPL', '1y')).quote.symbol).toBe('AAPL');
-      delete window.earlyChart;
     });
 
     it('reports its failure like any other', async () => {
       server.fail(YEAR, 'not_found', 404);
-      window.earlyChart = { url: YEAR, response: fetch(YEAR) };
+      window.earlyChart = { url: YEAR, answer: send(YEAR) };
       expect((await errorOf(api.chart('AAPL', '1y'))).code).toBe('not_found');
     });
   });

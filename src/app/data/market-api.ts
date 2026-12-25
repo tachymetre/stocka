@@ -26,10 +26,21 @@ export class MarketError extends Error {
   }
 }
 
+/** What the server sent, before anyone has looked at it. */
+interface Answer {
+  readonly ok: boolean;
+  readonly text: string;
+}
+
 declare global {
   interface Window {
     /** The price request that index.html sends before any of this code has arrived. */
-    earlyChart?: { readonly url: string; readonly response: Promise<Response> };
+    earlyChart?: {
+      readonly url: string;
+      readonly answer: Promise<Answer>;
+      /** The same answer, as soon as it is complete. */
+      readonly arrived?: Answer;
+    };
   }
 }
 
@@ -57,11 +68,21 @@ export class MarketApi {
   readonly #entries = new Map<string, Entry>();
   readonly #pending = new Map<string, Promise<unknown>>();
 
+  constructor() {
+    // There is no window during prerendering.
+    const early = globalThis.window?.earlyChart;
+    if (!early?.arrived) return;
+    try {
+      // Prices that were faster than this code can be part of the first picture.
+      this.#remember(early.url, read(early.arrived, toChart));
+      delete window.earlyChart;
+    } catch {
+      // Whoever asks for the chart gets to know why there is none.
+    }
+  }
+
   chart(symbol: string, dataset: Dataset): Promise<Chart> {
-    return this.#load(chartUrl(symbol, dataset), ({ quote, bars }: ChartResponse): Chart => ({
-      quote,
-      bars: decodeBars(bars),
-    }));
+    return this.#load(chartUrl(symbol, dataset), toChart);
   }
 
   peekChart(symbol: string, dataset: Dataset): Chart | undefined {
@@ -137,24 +158,32 @@ function searchUrl(text: string): string {
   return `/api/search?q=${encodeURIComponent(text.trim().toLowerCase())}`;
 }
 
+function toChart({ quote, bars }: ChartResponse): Chart {
+  return { quote, bars: decodeBars(bars) };
+}
+
 async function request<Received, T>(url: string, parse: (body: Received) => T): Promise<T> {
-  let response: Response;
-  let text: string;
+  let answer: Answer;
   try {
-    response = await (takeEarlyResponse(url) ??
-      fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) }));
-    // The connection can also break in the middle of an answer.
-    text = await response.text();
+    answer = await (takeEarlyAnswer(url) ?? ask(url));
   } catch (error) {
     throw error instanceof DOMException && error.name === 'TimeoutError'
       ? new MarketError('timeout', 'The server took too long to answer.')
       : new MarketError('offline', 'The server cannot be reached.');
   }
+  return read(answer, parse);
+}
 
+async function ask(url: string): Promise<Answer> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  return { ok: response.ok, text: await response.text() };
+}
+
+function read<Received, T>({ ok, text }: Answer, parse: (body: Received) => T): T {
   let problem: ErrorResponse['error'] | undefined;
   try {
     const body = JSON.parse(text);
-    if (response.ok) return parse(body);
+    if (ok) return parse(body);
     problem = (body as ErrorResponse).error;
   } catch {
     // Not JSON, or not what was expected. `ng serve` answers like this when the API is not running.
@@ -165,9 +194,9 @@ async function request<Received, T>(url: string, parse: (body: Received) => T): 
   );
 }
 
-function takeEarlyResponse(url: string): Promise<Response> | null {
+function takeEarlyAnswer(url: string): Promise<Answer> | null {
   const early = window.earlyChart;
   if (early?.url !== url) return null;
   delete window.earlyChart;
-  return early.response;
+  return early.answer;
 }

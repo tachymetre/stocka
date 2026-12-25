@@ -31,15 +31,25 @@ test('prices are on their way before the application has loaded', async ({ page,
     await released;
     await route.continue();
   });
-  const prices = page.waitForResponse('**/api/chart/AAPL?range=1y');
+  // Every state of the quote, to see whether there was an empty one in between.
+  await page.addInitScript(() => {
+    const states: (string | null)[] = [];
+    Object.assign(window, { states });
+    new MutationObserver(() => {
+      const state = document.querySelector('app-quote-page')?.getAttribute('aria-busy');
+      if (state && state !== states.at(-1)) states.push(state);
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-busy'] });
+  });
   await page.goto('/?symbol=AAPL', { waitUntil: 'commit' });
   // If the application had to ask for them, this would wait forever.
-  await prices;
+  await page.waitForFunction(() => (window as { earlyChart?: { arrived?: unknown } }).earlyChart?.arrived);
   let requests = 0;
   page.on('request', (request) => (requests += Number(request.url().endsWith('/api/chart/AAPL?range=1y'))));
   release();
   await stocka.expectQuote('Apple Inc.', '273.55');
   expect(requests, 'requests for the same prices again').toBe(0);
+  const states = await page.evaluate(() => (window as unknown as { states: string[] }).states);
+  expect(states, 'the first picture has the prices').toEqual(['false']);
 });
 
 for (const [name, path] of [
