@@ -13,15 +13,17 @@ function lookupTimes(page: Page): Promise<number[]> {
   return page.evaluate(() => performance.getEntriesByName('lookup').map(({ duration }) => duration));
 }
 
-test('the start page is two requests and less than 68 kB', async ({ page, stocka }) => {
+test('the start page is two requests, and one for its prices, in less than 72 kB', async ({ page, stocka }) => {
   await stocka.open();
+  await page.waitForLoadState('networkidle');
   const files = await page.evaluate(() =>
     (performance.getEntries() as PerformanceResourceTiming[])
       .filter(({ entryType }) => entryType === 'navigation' || entryType === 'resource')
       .map(({ name, transferSize }) => ({ name: new URL(name).pathname, transferSize })),
   );
-  expect(files.map(({ name }) => name)).toEqual(['/', expect.stringMatching(/^\/main-\w+\.js$/)]);
-  expect(files.reduce((sum, { transferSize }) => sum + transferSize, 0)).toBeLessThan(68_000);
+  const script = expect.stringMatching(/^\/main-\w+\.js$/);
+  expect(files.map(({ name }) => name)).toEqual(['/', script, '/api/overview']);
+  expect(files.reduce((sum, { transferSize }) => sum + transferSize, 0)).toBeLessThan(72_000);
 });
 
 test('prices are on their way before the application has loaded', async ({ page, stocka }) => {
@@ -47,8 +49,9 @@ test('prices are on their way before the application has loaded', async ({ page,
   expect(states, 'the first picture has the prices').toEqual(['false']);
 });
 
-for (const [name, path] of [
+for (const [name, path, ...watched] of [
   ['start page', '/'],
+  ['own watchlist', '/', 'BRK-B', 'NOPE', 'AAPL'],
   ['linked stock', '/?symbol=AAPL'],
   ['linked time frame', '/?symbol=AAPL&range=5d'],
   ['linked comparison', '/?symbol=AAPL&compare=MSFT+GOOG+SPY'],
@@ -57,6 +60,7 @@ for (const [name, path] of [
   for (const [width, height] of [[1280, 800], [768, 1024], [390, 844]] as const) {
     test(`nothing jumps while the page loads: ${name}, ${width} px`, async ({ page, stocka }) => {
       await page.setViewportSize({ width, height });
+      if (watched.length > 0) await stocka.saveWatchlist(...watched);
       await stocka.open(path);
       await page.waitForLoadState('networkidle');
       const shifts = await page.evaluate(

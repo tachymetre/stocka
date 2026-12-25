@@ -43,17 +43,56 @@ function has(selector: string): boolean {
 describe('App', () => {
   it('starts with examples', () => {
     expect(textOf(find(page, 'h1'))).toBe('Look up a stock');
-    const links = [...page.nativeElement.querySelectorAll('.examples a')];
+    const links = [...page.nativeElement.querySelectorAll('main a')];
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/?symbol=AAPL&compare=MSFT+GOOG',
       '/?symbol=AAPL',
       '/?symbol=MSFT',
       '/?symbol=GOOG',
       '/?symbol=SPY',
       '/?symbol=%5EGSPC',
       '/?symbol=BTC-USD',
-      '/?symbol=AAPL&compare=MSFT+GOOG',
     ]);
     expect(document.title).toBe('Stocka');
+  });
+
+  it('remembers a stock, and goes back to the list without loading the page again', async () => {
+    const scrollTo = vi.fn();
+    vi.stubGlobal('scrollTo', scrollTo);
+    server.stock({ symbol: 'NVDA', name: 'NVIDIA Corporation', price: 180.5, previousClose: 190 });
+    await lookUp('nvda');
+    find(page, 'button', '☆ Watch').click();
+    const visits = history.length;
+    find(page, 'a', 'Stocka').click();
+    await update();
+    expect(location.pathname + location.search).toBe('/');
+    expect(history.length).toBe(visits + 1);
+    expect(textOf(find(page, 'h1'))).toBe('Look up a stock');
+    expect(textOf(find(page, '.watchlist li a'))).toBe('NVDA NVIDIA Corporation 180.50 USD ▼ 5.00%');
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    // Ready for the next symbol, and nothing of the last one is left.
+    const field = find<HTMLInputElement>(page, '#symbol');
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe('');
+    expect(document.title).toBe('Stocka');
+  });
+
+  it('leaves the way home to the browser in a new tab, and on the start page itself', async () => {
+    const isLeftToBrowser = (options: MouseEventInit = {}) => {
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true, ...options });
+      let wasPrevented = false;
+      const catchIt = (event: Event) => {
+        wasPrevented = event.defaultPrevented;
+        event.preventDefault();
+      };
+      document.addEventListener('click', catchIt, { once: true });
+      find(page, 'a', 'Stocka').dispatchEvent(click);
+      return !wasPrevented;
+    };
+    expect(isLeftToBrowser()).toBe(true);
+    await lookUp('aapl');
+    expect(isLeftToBrowser({ ctrlKey: true })).toBe(true);
+    expect(textOf(find(page, 'h1'))).toBe('Apple Inc.');
   });
 
   it('goes from a typed symbol to chart, figures and history', async () => {

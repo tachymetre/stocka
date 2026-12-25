@@ -103,6 +103,12 @@ export class QuoteStore {
     void this.#show(lookup, startedAt);
   }
 
+  /** Back to the start page, without loading it again. */
+  goHome(): void {
+    history.pushState(null, '', '/');
+    this.#close();
+  }
+
   /** Looks up what someone typed, in the time frame that is already selected. */
   lookUp(
     text: string,

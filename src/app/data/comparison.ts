@@ -7,7 +7,7 @@ import type { ChartData, ComparedLine } from '../chart/chart-data';
 import { datasetFor, isDaily } from '../chart/time-frame';
 import type { TimeFrame } from '../chart/time-frame';
 import type { Lookup } from './lookup';
-import { MarketError } from './market-api';
+import { MarketError, describeProblem } from './market-api';
 import type { Chart, MarketApi } from './market-api';
 
 /** With the main stock, that makes four lines. More of them are hard to follow in one chart. */
@@ -41,7 +41,7 @@ interface Prices {
 export class Comparison {
   readonly #api: MarketApi;
   readonly #stocks = signal<readonly Stock[]>([]);
-  readonly #problems = signal<ReadonlyMap<string, MarketError>>(new Map());
+  readonly #problems = signal<ReadonlyMap<string, string>>(new Map());
   /** Goes up with every answer. The memory of `MarketApi` does not tell when it changes. */
   readonly #answers = signal(0);
   #lookup: Lookup | null = null;
@@ -89,8 +89,8 @@ export class Comparison {
     return this.#stocks().map(({ symbol, color }) => {
       const own = this.#api.peekChart(symbol, datasetFor(frame));
       if (!own) {
-        const error = this.#problems().get(symbol);
-        return { symbol, color, close: null, reference: null, problem: error ? describe(error) : null };
+        const problem = this.#problems().get(symbol) ?? null;
+        return { symbol, color, close: null, reference: null, problem };
       }
       const { time, close } = this.#pricesOf(symbol, frame) ?? pricesOf(own);
       // A day that begins after this one has a previous close, too, but not the one to compare with.
@@ -124,7 +124,8 @@ export class Comparison {
       }
     } catch (error) {
       if (this.#lookup !== lookup || !(error instanceof MarketError)) return;
-      this.#problems.update((problems) => new Map(problems).set(symbol, error));
+      const problem = describeProblem(error.code);
+      this.#problems.update((problems) => new Map(problems).set(symbol, problem));
     }
   }
 
@@ -148,8 +149,4 @@ export class Comparison {
 
 function pricesOf({ bars, offsets }: Chart): Prices {
   return { time: toRealTime(bars.time, offsets), close: bars.close };
-}
-
-function describe({ code }: MarketError): string {
-  return code === 'not_found' || code === 'bad_request' ? 'no prices' : 'failed';
 }

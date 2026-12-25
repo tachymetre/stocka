@@ -23,6 +23,14 @@
         early.answer.catch(() => {});
         window.earlyChart = early;
       }
+      try {
+        // Nobody should see the examples flash by before their own list appears.
+        if (!symbol && localStorage.getItem('stocka-watchlist')) {
+          document.documentElement.dataset.view = 'watchlist';
+        }
+      } catch {
+        // This browser saves nothing, so there is no such list.
+      }
     }
   </script>
 </head>

@@ -5,6 +5,8 @@ import type {
   Dataset,
   ErrorCode,
   ErrorResponse,
+  Overview,
+  OverviewLine,
   Quote,
   QuoteDetails,
   SearchMatch,
@@ -63,6 +65,18 @@ export function sampleDetails(details: Partial<QuoteDetails> = {}): QuoteDetails
   };
 }
 
+export function sampleOverview(overview: Partial<Overview> = {}): Overview {
+  return {
+    symbol: 'AAPL',
+    currency: 'USD',
+    decimals: 2,
+    price: 273.5,
+    previousClose: 270,
+    trend: [20, 0, 60, 100, 80],
+    ...overview,
+  };
+}
+
 type Answer = () => Response | Promise<Response>;
 
 /** Answers `fetch` in place of the API server, in the same format. */
@@ -70,10 +84,13 @@ export class FakeServer {
   /** Every URL that was asked for, in order. */
   readonly requests: string[] = [];
   readonly #answers = new Map<string, Answer>();
+  readonly #overviews = new Map<string, OverviewLine>();
+  #answerOverviews: Answer | null = null;
 
   constructor() {
     vi.stubGlobal('fetch', async (url: string) => {
       this.requests.push(url);
+      if (url.startsWith('/api/overview?')) return this.#answerOverviews?.() ?? this.#sendOverviews(url);
       const answer = this.#answers.get(url);
       return answer ? answer() : failure('not_found', 404);
     });
@@ -90,6 +107,31 @@ export class FakeServer {
       this.chart(full, dataset as Dataset, barsAt(times));
     }
     this.answer(`/api/details/${encodeURIComponent(full.symbol)}`, details);
+    const { symbol, currency, decimals, price, previousClose } = full;
+    this.overview(sampleOverview({ symbol, currency, decimals, price, previousClose }));
+  }
+
+  /** Publishes a line for lists of stocks. */
+  overview(overview: Overview): void {
+    this.#overviews.set(overview.symbol, overview);
+  }
+
+  failOverview(symbol: string, code: ErrorCode): void {
+    this.#overviews.set(symbol, { symbol, error: { code, message: `Message for ${code}.` } });
+  }
+
+  /** Any other way to answer whoever asks for a list. */
+  useOverviews(answer: Answer): void {
+    this.#answerOverviews = answer;
+  }
+
+  #sendOverviews(url: string): Response {
+    const symbols = new URL(url, 'http://localhost').searchParams.get('symbols')!.split(',');
+    const lines = symbols.map((symbol): OverviewLine => {
+      const error = { code: 'not_found', message: 'Message for not_found.' } as const;
+      return this.#overviews.get(symbol) ?? { symbol, error };
+    });
+    return new Response(lines.map((line) => `${JSON.stringify(line)}\n`).join(''));
   }
 
   chart(quote: Quote, dataset: Dataset, bars: Bars, offsets?: ClockOffsets): void {

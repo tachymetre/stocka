@@ -52,6 +52,23 @@ for (const width of [320, 360, 412]) {
   });
 }
 
+for (const width of [320, 412]) {
+  test(`a watchlist with long names and prices fits into ${width} pixels`, async ({ page, stocka }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await stocka.saveWatchlist('NIFTY_FIN_SERVICE.NS', 'BTC-USD', '7203.T', 'EURUSD=X');
+    await stocka.open();
+    await expect(stocka.line('BTC-USD').locator('.price')).toHaveText(/88,012\.40/);
+    expect(await overflow(page)).toBe(0);
+    for (const line of await stocka.watched.all()) {
+      const [price, button] = [line.locator('.price'), line.getByRole('button')];
+      const { x, width } = (await price.boundingBox())!;
+      expect(x + width).toBeLessThanOrEqual((await button.boundingBox())!.x);
+    }
+    await stocka.line('7203.T').tap();
+    await stocka.expectQuote('Toyota Motor Corporation', '3,321.00');
+  });
+}
+
 test('four stocks with long names fit on a narrow screen', async ({ page, stocka }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await stocka.open('/?symbol=BTC-USD&compare=EURUSD%3DX+7203.T+VFIAX&range=max');
