@@ -380,7 +380,7 @@ export function createFakeYahoo(): FakeYahoo {
     else if (symbol === 'E422') {
       json(response, 422, { chart: { result: null, error: { code: 'Unprocessable Entity', description: '1m data not available' } } });
     } else if (symbol === 'E429') json(response, 429, 'Too Many Requests', { 'retry-after': '1' });
-    else if (symbol === 'EHANG') return true;
+    else if (/^EHANG\d*$/.test(symbol)) return true;
     else if (symbol === 'ESTALL') response.writeHead(200).write('{"chart":{"result":[');
     else if (symbol === 'ECUT') response.writeHead(200).write('{"chart":', () => response.destroy());
     else if (symbol.startsWith('FLAKY') && !failedOnce.has(symbol)) {

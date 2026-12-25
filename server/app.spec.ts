@@ -5,7 +5,15 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChartResponse, ErrorResponse, QuoteDetails, SearchMatch } from '../shared/api.ts';
+import { MAX_OVERVIEWS } from '../shared/api.ts';
+import type {
+  ChartResponse,
+  ErrorResponse,
+  Overview,
+  OverviewLine,
+  QuoteDetails,
+  SearchMatch,
+} from '../shared/api.ts';
 import { decodeBars } from '../shared/bars.ts';
 import { createFakeYahoo } from '../testing/fake-yahoo.ts';
 import type { FakeYahoo } from '../testing/fake-yahoo.ts';
@@ -235,6 +243,98 @@ describe('caching', () => {
     expect(response.headers.get('content-encoding')).toBe(expected);
     expect(response.headers.get('vary')).toBe('accept-encoding');
     expect(((await response.json()) as ChartResponse).quote.symbol).toBe('AAPL');
+  });
+});
+
+describe('GET /api/overview', () => {
+  /** Every line together with the time when it arrived, in milliseconds. */
+  async function linesOf(symbols: readonly string[], signal?: AbortSignal) {
+    const startedAt = performance.now();
+    const query = encodeURIComponent(symbols.join(','));
+    const response = await fetch(`${base}/api/overview?symbols=${query}`, { signal });
+    expect(response.status).toBe(200);
+    const lines: (OverviewLine & { at: number })[] = [];
+    let text = '';
+    for await (const chunk of response.body!.pipeThrough(new TextDecoderStream())) {
+      const at = performance.now() - startedAt;
+      const complete = (text + chunk).split('\n');
+      text = complete.pop()!;
+      lines.push(...complete.map((line) => ({ ...(JSON.parse(line) as OverviewLine), at })));
+    }
+    expect(text).toBe('');
+    return { lines, duration: performance.now() - startedAt };
+  }
+  const symbolsOf = (lines: readonly OverviewLine[]) => lines.map(({ symbol }) => symbol);
+
+  it('has a line for every stock, with the numbers of its page', async () => {
+    const { lines } = await linesOf(['AAPL', '^GSPC', '7203.T']);
+    expect(symbolsOf(lines).sort()).toEqual(['7203.T', 'AAPL', '^GSPC']);
+    for (const line of lines as (Overview & { at: number })[]) {
+      const { quote, bars } = await json<ChartResponse>(`/api/chart/${encodeURIComponent(line.symbol)}`);
+      const { price, previousClose, currency, decimals } = quote;
+      expect(line).toMatchObject({ price, previousClose, currency, decimals });
+
+      const { trend } = line;
+      expect(trend.length).toBeGreaterThan(50);
+      expect(trend.length).toBeLessThanOrEqual(60);
+      expect([Math.min(...trend), Math.max(...trend)]).toEqual([0, 100]);
+      // It ends with today's price, and is higher at the end if that is what happened.
+      const { close } = decodeBars(bars);
+      expect(close.at(-1)).toBeCloseTo(price);
+      expect(Math.sign(trend.at(-1)! - trend[0])).toBe(Math.sign(close.at(-1)! - close[0]));
+    }
+  });
+
+  it('lets no stock wait for another one', async () => {
+    const { lines, duration } = await linesOf(['EHANG', 'AAPL', 'MSFT']);
+    expect(symbolsOf(lines).at(-1)).toBe('EHANG');
+    // The first ones were already here while Yahoo still owed an answer for the last one.
+    for (const { at } of lines.slice(0, 2)) expect(at).toBeLessThan(duration * 0.8);
+  });
+
+  it('explains what went wrong, for each stock on its own', async () => {
+    const { lines } = await linesOf(['NOPE', 'E500', 'AAPL']);
+    const errors = Object.fromEntries(
+      lines.map((line) => [line.symbol, 'error' in line ? line.error.code : null]),
+    );
+    expect(errors).toEqual({ NOPE: 'not_found', E500: 'upstream', AAPL: null });
+  });
+
+  it('shares its memory with the charts, so that a click finds one', async () => {
+    await linesOf(['AAPL', 'MSFT']);
+    const chart = await get('/api/chart/AAPL');
+    expect(chart.headers.get('server-timing')).toContain('cache;desc=hit');
+    await linesOf(['AAPL', 'MSFT']);
+    expect(upstream('/chart/')).toHaveLength(2);
+  });
+
+  it('asks for six stocks at a time, and for no more when nobody listens', async () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => `EHANG${i}`);
+    const visitor = new AbortController();
+    const answer = linesOf(twelve, visitor.signal);
+    await vi.waitFor(() => expect(upstream('/chart/')).toHaveLength(6));
+    visitor.abort();
+    await expect(answer).rejects.toThrow();
+    // By now, Yahoo has had the time to not answer the first six.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(upstream('/chart/')).toHaveLength(6);
+  });
+
+  it('reads a list as people would write it', async () => {
+    const { lines } = await linesOf([' aapl', 'brk.b', 'AAPL', '']);
+    expect(symbolsOf(lines).sort()).toEqual(['AAPL', 'BRK-B']);
+  });
+
+  it.each([
+    ['no list', ''],
+    ['an empty list', '?symbols=,'],
+    ['something else than symbols', '?symbols=AAPL,<script>'],
+    ['too many', `?symbols=${Array.from({ length: MAX_OVERVIEWS + 1 }, (_, i) => `S${i}`)}`],
+  ])('refuses %s', async (_, query) => {
+    const response = await get(`/api/overview${query}`);
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as ErrorResponse).error.code).toBe('bad_request');
+    expect(upstream('/chart/')).toEqual([]);
   });
 });
 
