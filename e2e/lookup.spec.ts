@@ -40,6 +40,30 @@ test.describe('looking up a stock', () => {
     await expect(stocka.value('Low')).toHaveText('250.19');
   });
 
+  test('finds the page for the first quote ready, which nobody could notice before', async ({ page, stocka }) => {
+    await stocka.open();
+    const quotePage = page.locator('app-quote-page');
+    await expect(quotePage).toHaveCount(1);
+    await expect(quotePage).toBeHidden();
+    // Nothing to scroll to, and nothing for the Tab key to get lost in.
+    const [content, scrollable] = await page.evaluate(() => [
+      document.querySelector('footer')!.getBoundingClientRect().bottom,
+      document.documentElement.scrollHeight,
+    ]);
+    expect(scrollable).toBeCloseTo(content, -1);
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab');
+      expect(await quotePage.evaluate((element) => element.contains(document.activeElement))).toBe(false);
+    }
+
+    const canvas = page.locator('.chart-plot canvas').first();
+    const before = await canvas.evaluate((element) => (element as HTMLCanvasElement).width);
+    await stocka.lookUp('aapl');
+    await stocka.expectQuote('Apple Inc.', '273.55');
+    expect(before, 'the chart already had its size').toBe(1088);
+    await expect(stocka.heading).toHaveCount(1);
+  });
+
   test('works with the button as well', async ({ stocka }) => {
     await stocka.open();
     await stocka.field.fill('msft');

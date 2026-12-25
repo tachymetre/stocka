@@ -75,8 +75,11 @@ Compared with the version before the rewrite, which drew SVG charts with D3 and 
 | One step of zooming in the full history             | 52 ms   | 1.8 ms  |
 
 In the running app, a stock that was looked up before takes 2 to 4 ms to draw again, so it is there
-with the next frame. A new one is on screen 25 to 60 ms after pressing Enter, plus the time that
-Yahoo needs to answer. Zooming runs at 60 frames per second, no matter how many days are visible.
+with the next frame. A new one is on screen 25 to 40 ms after pressing Enter, plus the time that
+Yahoo needs to answer. Often nobody notices that time either, because the server already asks Yahoo
+while the symbol is being typed. If Yahoo takes 150 ms, and Enter comes a third of a second after
+the last letter, the chart is there after 14 to 28 ms. Zooming runs at 60 frames per second, no
+matter how many days are visible.
 
 <details>
 <summary>How this was measured</summary>
@@ -97,6 +100,10 @@ new server uses, its download would have been about 106 KB.
 so the first response can be painted. A tiny inline script requests the prices of a linked stock
 while the browser is still downloading the application. Typing and pressing Enter work from the first
 moment, too, because the search box is a plain HTML form.
+
+**Most of the work is done before Enter.** As soon as the letters in the search box could be a
+symbol, the server asks Yahoo for its chart, together with the suggestions. And the page for the
+first stock is built while the start page has nothing to do, so a lookup only has to fill it in.
 
 **The chart is a canvas.** It has no element per bar, draws at most once per frame, and combines the
 days that share a pixel into their high and low. That is why 46 years cost about as much as one.
@@ -146,7 +153,7 @@ converts times to those of the exchange, and turns every failure into a message 
 
 ## Tests
 
-`npm test` runs more than 450 tests in about ten seconds:
+`npm test` runs more than 480 tests in about ten seconds:
 
 - **Unit tests** for all calculations. Some of them do not check examples but rules, with a hundred
   or more random cases each: zooming never leaves the data, decoding returns what was encoded,

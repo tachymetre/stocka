@@ -1,3 +1,4 @@
+import { SYMBOL_PATTERN, normalizeSymbol } from '../shared/api.ts';
 import type { Dataset } from '../shared/api.ts';
 import { ApiError } from './errors.ts';
 import { Payload } from './payload.ts';
@@ -56,8 +57,21 @@ export class Market {
 
   search(query: string): Promise<Answer> {
     const key = query.toLowerCase();
-    return this.#cache.get(`search:${key}`, POLICY.search, async () =>
-      Payload.json(normalizeSearch(await this.#yahoo.search(key))),
-    );
+    return this.#cache.get(`search:${key}`, POLICY.search, async () => {
+      this.#anticipate(key);
+      return Payload.json(normalizeSearch(await this.#yahoo.search(key)));
+    });
+  }
+
+  /**
+   * Whoever types a symbol wants to see its chart next. Asking for that together with
+   * the suggestions means that it is often there before Enter is pressed.
+   */
+  #anticipate(text: string): void {
+    const symbol = normalizeSymbol(text);
+    // Longer words are names of companies, and Yahoo has no charts for those.
+    if (!SYMBOL_PATTERN.test(symbol) || /^[A-Z]{6,}$/.test(symbol)) return;
+    this.chart(symbol, '1y').catch(() => {});
+    this.#yahoo.prepareDetails();
   }
 }

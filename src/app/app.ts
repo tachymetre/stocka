@@ -1,4 +1,12 @@
-import { Component, ViewEncapsulation, computed, effect, inject } from '@angular/core';
+import {
+  Component,
+  ViewEncapsulation,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { QuoteStore } from './data/quote-store';
 import { LookupError } from './lookup-error';
@@ -6,6 +14,9 @@ import { QuotePage } from './quote/quote-page';
 import { SymbolSearch } from './search/symbol-search';
 import { changeArrow, formatPercent, formatPrice } from './shared/format';
 import { Welcome } from './welcome';
+
+/** By then the page is there, and most people are still moving their hands to the keyboard. */
+const PREPARE_AFTER_MS = 200;
 
 @Component({
   selector: 'app-root',
@@ -22,10 +33,11 @@ import { Welcome } from './welcome';
     <main>
       @if (store.error()) {
         <app-lookup-error />
-      } @else if (store.lookup()) {
-        <app-quote-page />
-      } @else {
+      } @else if (!store.lookup()) {
         <app-welcome />
+      }
+      @if (isQuoteShown() || isPrepared()) {
+        <app-quote-page [class.ahead]="!isQuoteShown()" />
       }
     </main>
     <footer class="muted">
@@ -36,6 +48,9 @@ import { Welcome } from './welcome';
 })
 export class App {
   protected readonly store = inject(QuoteStore);
+  protected readonly isQuoteShown = computed(() => !!this.store.lookup() && !this.store.error());
+  /** Builds the quote page while nobody waits for it, so that the first lookup only fills it in. */
+  protected readonly isPrepared = signal(false);
 
   /** Tells screen readers that the page changed although it never loaded again. */
   protected readonly announcement = computed(() => {
@@ -46,6 +61,7 @@ export class App {
   });
 
   constructor() {
+    afterNextRender(() => setTimeout(() => this.isPrepared.set(true), PREPARE_AFTER_MS));
     const title = inject(Title);
     effect(() => {
       const quote = this.store.quote();

@@ -92,6 +92,11 @@ export class YahooClient {
     return this.#json('/v1/finance/search', { q: query, quotesCount: '8', newsCount: '0' });
   }
 
+  /** Opens the session for `details` ahead of time, because that takes two more trips. */
+  prepareDetails(): void {
+    this.#openSession().catch(() => {});
+  }
+
   async details(symbol: string): Promise<unknown> {
     const path = `/v10/finance/quoteSummary/${encodeURIComponent(symbol)}`;
     const request = async () => {
@@ -118,6 +123,7 @@ export class YahooClient {
   }
 
   async #createSession(): Promise<Session> {
+    this.#refuseWhileBlocked('session');
     // This page answers 404, but its Set-Cookie header is what matters.
     const page = await this.#fetch(new URL(this.#cookieUrl), {});
     const cookie = page.headers
@@ -166,9 +172,7 @@ export class YahooClient {
     query: Record<string, string>,
     headers: Record<string, string> = {},
   ): Promise<Response> {
-    // Asking again while blocked only extends the block, so fail right away.
-    if (this.#now() < this.#blockedUntil[access]) throw rateLimited();
-
+    this.#refuseWhileBlocked(access);
     const url = new URL(path, this.#queryUrl);
     for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
     const response = await this.#fetch(url, headers);
@@ -181,6 +185,11 @@ export class YahooClient {
       throw rateLimited();
     }
     return response;
+  }
+
+  /** Asking again while blocked only extends the block, so fail right away. */
+  #refuseWhileBlocked(access: Access): void {
+    if (this.#now() < this.#blockedUntil[access]) throw rateLimited();
   }
 
   async #fetch(url: URL, headers: Record<string, string>): Promise<Response> {
