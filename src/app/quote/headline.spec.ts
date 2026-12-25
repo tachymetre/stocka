@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { MAX_OVERVIEWS } from '../../../shared/api';
 import { sampleQuote } from '../../testing/fake-server';
 import { change, find, render, textOf } from '../../testing/render';
+import { LivePrices } from '../data/live-prices';
 import { WatchlistStore } from '../data/watchlist-store';
 import { Headline } from './headline';
 
@@ -43,13 +44,28 @@ describe('Headline', () => {
   });
 
   it.each([
-    ['during the session', session.start, 'Market open'],
+    ['during the session', session.start, 'Live'],
     ['at the bell', session.end, 'Market closed'],
     ['before the session', session.start - 1, 'Market closed'],
   ])('knows whether the market is open %s', (_, now, expected) => {
     vi.spyOn(Date, 'now').mockReturnValue(now * 1000);
     const page = render(Headline, { symbol: 'AAPL', quote: sampleQuote({ session }) });
     expect(textOf(page.nativeElement)).toContain(`${expected} · Dec 23, 2026, 4:00 PM EST`);
+  });
+
+  it('has a button that pauses the prices of an open market', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(session.start * 1000);
+    const page = render(Headline, { symbol: 'AAPL', quote: sampleQuote({ session }) });
+    const button = find<HTMLButtonElement>(page, 'app-live-button button');
+    expect(button.ariaPressed).toBe('true');
+    button.click();
+    page.detectChanges();
+    expect(TestBed.inject(LivePrices).isPaused()).toBe(true);
+    expect(button.ariaPressed).toBe('false');
+    expect(button.title).toBe('Prices are paused');
+    button.click();
+    page.detectChanges();
+    expect(button.ariaPressed).toBe('true');
   });
 
   it('names the symbol while the quote is on its way', () => {

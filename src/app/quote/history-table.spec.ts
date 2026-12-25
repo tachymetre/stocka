@@ -10,6 +10,7 @@ import type { ChartData } from '../chart/chart-data';
 import { withIndicators } from '../chart/indicators';
 import type { Excerpt } from '../chart/price-chart';
 import type { Viewport } from '../chart/viewport';
+import type { Lookup } from '../data/lookup';
 import { HistoryTable } from './history-table';
 
 const history = chartData(
@@ -20,7 +21,9 @@ const history = chartData(
 );
 const COUNT = history.time.length;
 
-function excerpt(data: ChartData, view: Viewport, lookup = { symbol: 'AAPL', frame: '1y' as const }): Excerpt {
+const YEAR: Lookup = { symbol: 'AAPL', frame: '1y' };
+
+function excerpt(data: ChartData, view: Viewport, lookup = YEAR): Excerpt {
   return { chart: { lookup, data, view, sources: [] }, view };
 }
 
@@ -112,6 +115,46 @@ describe('HistoryTable', () => {
     expect(scroller.scrollTop).toBe(3_200);
     change(page, { excerpt: excerpt(history, view, { ...lookup }) });
     expect(scroller.scrollTop).toBe(0);
+  });
+
+  describe('while the market is open', () => {
+    const minutes = tradingMinutes(['2026-12-23'], 1);
+    const lookup: Lookup = { symbol: 'AAPL', frame: '1d' };
+    const after = (count: number) =>
+      excerpt(chartData(barsAt(minutes.slice(0, count)), { intraday: true }), { from: 0, to: count }, lookup);
+    /** The first row below the header. */
+    const topRow = (page: ReturnType<typeof render>) => {
+      const row = find(page, '.history').scrollTop / 32 + 2;
+      return textOf(find(page, `tr[aria-rowindex="${row}"] th`));
+    };
+
+    it('keeps the same rows in sight when new ones appear at the top', () => {
+      const page = render(HistoryTable, { excerpt: after(200) });
+      const scroller = scrollTo(page, 100 * 32);
+      const seen = topRow(page);
+      change(page, { excerpt: after(202) });
+      // The browser tells about the new position, as it does for every other scroll.
+      scrollTo(page, scroller.scrollTop);
+      expect(scroller.scrollTop).toBe(102 * 32);
+      expect(topRow(page)).toBe(seen);
+    });
+
+    it('shows the new ones to those who are at the top', () => {
+      const page = render(HistoryTable, { excerpt: after(200) });
+      scrollTo(page, 640);
+      scrollTo(page, 0);
+      change(page, { excerpt: after(201) });
+      expect(find(page, '.history').scrollTop).toBe(0);
+      expect(topRow(page)).toBe('Dec 23, 12:50 PM');
+    });
+
+    it('does not take zooming for new rows', () => {
+      const { chart } = after(200);
+      const page = render(HistoryTable, { excerpt: { chart, view: { from: 0, to: 150 } } });
+      const scroller = scrollTo(page, 640);
+      change(page, { excerpt: { chart, view: { from: 0, to: 200 } } });
+      expect(scroller.scrollTop).toBe(640);
+    });
   });
 
   it('shows the time of day for intraday bars', () => {

@@ -443,6 +443,8 @@ describe('QuoteStore', () => {
       expect(await requestsDuring(() => store.refresh())).toEqual([YEAR]);
       expect(server.liveRequests).toEqual([YEAR]);
       expect(store.quote()!.price).toBe(274);
+      // Nobody has asked for this one.
+      expect(store.askedQuote()!.price).toBe(273.5);
       expect(store.chart()!.lookup).toBe(lookup);
       expect(store.isLoading()).toBe(false);
       expect(server.countOf(chartUrl('AAPL', 'max'))).toBe(1);

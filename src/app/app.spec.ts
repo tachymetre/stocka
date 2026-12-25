@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { installFakeCanvas, resizeTo } from '../testing/fake-canvas';
 import { FakeServer, chartUrl, settle } from '../testing/fake-server';
 import { find, readList, render, textOf } from '../testing/render';
+import { at } from '../testing/sample-bars';
 import { App } from './app';
 import { QuoteStore } from './data/quote-store';
 
@@ -90,6 +91,18 @@ describe('App', () => {
     await lookUp('aapl');
     expect(isLeftToBrowser({ ctrlKey: true })).toBe(true);
     expect(textOf(find(page, 'h1'))).toBe('Apple Inc.');
+  });
+
+  it('tells screen readers about a new stock, but not about every new price', async () => {
+    const status = () => textOf(find(page, '[role=status]'));
+    await lookUp('aapl');
+    expect(status()).toBe('Apple Inc., 273.50 USD');
+    server.stock({ price: 274, time: at('2026-12-23 16:01') });
+    await TestBed.inject(QuoteStore).refresh();
+    await update();
+    expect(textOf(find(page, '[data-testid=price]'))).toBe('274.00');
+    expect(document.title).toContain('AAPL 274.00');
+    expect(status()).toBe('Apple Inc., 273.50 USD');
   });
 
   it('goes from a typed symbol to chart, figures and history', async () => {
