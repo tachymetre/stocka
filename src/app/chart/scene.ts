@@ -7,6 +7,8 @@ import type { Viewport } from './viewport';
 /** Heights in CSS pixels. */
 const TIME_AXIS_HEIGHT = 26;
 const PANE_GAP = 10;
+/** The chart gets higher by this and the gap when it shows the relative strength. */
+const STRENGTH_HEIGHT = 84;
 /** Share of the height that the volume bars get. */
 const VOLUME_SHARE = 0.17;
 /** Room above the highest and below the lowest price, as a share of the visible range. */
@@ -26,7 +28,7 @@ export interface SceneInput {
   readonly axisWidth: number;
 }
 
-/** The prices of one stock, and how they turn into values on the axis. */
+/** The prices of one stock or an average of them, and how they turn into values on the axis. */
 export interface PlotLine {
   readonly symbol: string;
   /** Position in the list of line colours. */
@@ -52,6 +54,9 @@ export interface Scene extends SceneInput {
   readonly priceBottom: number;
   readonly volumeTop: number;
   readonly volumeBottom: number;
+  /** The last pane. The time axis is below it. */
+  readonly strengthTop: number;
+  readonly strengthBottom: number;
   /** Values at the bottom and the top of the price pane: prices, or percentages. */
   readonly low: number;
   readonly high: number;
@@ -63,14 +68,15 @@ export function createScene(input: SceneInput): Scene {
   const { bars } = data;
   const inPercent = data.compared.length > 0;
   const style = inPercent ? 'line' : input.style;
-  const lines = inPercent ? percentLines(data, view) : [priceLine(data)];
+  const lines = inPercent ? percentLines(data, view) : priceLines(data);
   const { first, end } = visibleBars(view, bars.close.length);
 
   let high = -Infinity;
   let low = Infinity;
   for (const { close, factor, shift } of lines) {
-    const highs = style === 'candles' ? bars.high : close;
-    const lows = style === 'candles' ? bars.low : close;
+    const isCandles = style === 'candles' && close === bars.close;
+    const highs = isCandles ? bars.high : close;
+    const lows = isCandles ? bars.low : close;
     let highest = -Infinity;
     let lowest = Infinity;
     for (let i = first; i < end; i++) {
@@ -95,9 +101,12 @@ export function createScene(input: SceneInput): Scene {
   // Nothing trades below zero or loses more than everything, so do not leave room for it.
   const floor = inPercent ? -100 : 0;
 
-  const plotHeight = height - Math.round(TIME_AXIS_HEIGHT * ratio);
-  const volumeHeight = maxVolume > 0 ? Math.round(plotHeight * VOLUME_SHARE) : 0;
-  const volumeTop = plotHeight - volumeHeight;
+  const gap = Math.round(PANE_GAP * ratio);
+  const strengthBottom = height - Math.round(TIME_AXIS_HEIGHT * ratio);
+  const strengthTop = strengthBottom - (data.strength ? Math.round(STRENGTH_HEIGHT * ratio) : 0);
+  const volumeBottom = data.strength ? strengthTop - gap : strengthBottom;
+  const volumeHeight = maxVolume > 0 ? Math.round(volumeBottom * VOLUME_SHARE) : 0;
+  const volumeTop = volumeBottom - volumeHeight;
   const plotWidth = width - axisWidth;
   return {
     ...input,
@@ -106,17 +115,20 @@ export function createScene(input: SceneInput): Scene {
     lines,
     plotWidth,
     barWidth: plotWidth / (view.to - view.from),
-    priceBottom: volumeHeight > 0 ? volumeTop - Math.round(PANE_GAP * ratio) : plotHeight,
+    priceBottom: volumeHeight > 0 ? volumeTop - gap : volumeBottom,
     volumeTop,
-    volumeBottom: plotHeight,
+    volumeBottom,
+    strengthTop,
+    strengthBottom,
     low: low >= floor ? Math.max(floor, low - margin) : low - margin,
     high: high + margin,
     maxVolume,
   };
 }
 
-function priceLine({ symbol, bars }: ChartData): PlotLine {
-  return { symbol, color: 0, close: bars.close, factor: 1, shift: 0 };
+function priceLines({ symbol, bars, averages }: ChartData): PlotLine[] {
+  const main = { symbol, color: 0, close: bars.close };
+  return [main, ...averages].map((line) => ({ ...line, factor: 1, shift: 0 }));
 }
 
 /** Every stock starts at zero on the left edge of the chart. */

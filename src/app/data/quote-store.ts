@@ -317,6 +317,8 @@ function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {
     reference: frame === '1d' ? quote.previousClose : null,
     previousClose: isLastOfToday ? quote.previousClose : null,
     compared: [],
+    averages: [],
+    strength: null,
   };
 }
 
