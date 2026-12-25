@@ -233,7 +233,7 @@ price below zero, like that of oil in April 2020, has no logarithm. The chart sh
   misbehaves: it hangs, breaks off in the middle of an answer, limits requests, sends HTML instead
   of data, and lets sessions expire.
 
-`npm run e2e` runs almost 200 tests in about a minute, against the production build in a real
+`npm run e2e` runs more than 200 tests in about two minutes, against the production build in a real
 browser. The first time, get that browser with `npx playwright install chromium`. The main flows were
 also compared in Firefox 162 and WebKitGTK 2.52, which shares its engine with Safari: every value on
 the page was the same.
