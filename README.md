@@ -81,6 +81,9 @@ while the symbol is being typed. If Yahoo takes 150 ms, and Enter comes a third 
 the last letter, the chart is there after 14 to 28 ms. Zooming runs at 60 frames per second, no
 matter how many days are visible.
 
+[Lighthouse](https://developer.chrome.com/docs/lighthouse/) gives 100 of 100 points in every
+category, both for the start page and for a stock, on a phone and on a desktop.
+
 <details>
 <summary>How this was measured</summary>
 
@@ -89,8 +92,9 @@ medians of 5 to 7 runs. "Slow phone" is Chrome's throttling to 1.6 Mbit/s with 1
 four times slower processor. The time is that of the largest contentful paint. "Show the full
 history" is the time from the click until the next frame is painted. For the old version, with
 11,600 days, it includes reading the prepared answer. A step of zooming counts script, style and
-layout. The old version had no server of its own and was served with gzip; with Brotli, which the
-new server uses, its download would have been about 106 KB.
+layout. Lighthouse 13.9 ran with its default settings. The old version had no server of its own and
+was served with gzip; with Brotli, which the new server uses, its download would have been about
+106 KB.
 
 </details>
 
@@ -101,6 +105,11 @@ so the first response can be painted. A tiny inline script requests the prices o
 while the browser is still downloading the application, so they can be part of its first picture.
 Typing and pressing Enter work from the first moment, too, because the search box is a plain HTML
 form.
+
+**The script is compiled while it downloads.** Usually, a browser compiles each function when it is
+first called. A comment in the first line, which the server adds, makes Chrome do all of that in the
+background. With a four times slower processor, a linked stock is on screen after 360 instead of
+510 ms.
 
 **Most of the work is done before Enter.** As soon as the letters in the search box could be a
 symbol, the server asks Yahoo for its chart, together with the suggestions. And the page for the

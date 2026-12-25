@@ -21,6 +21,12 @@ const TYPES: Record<string, string> = {
 };
 
 /**
+ * With this in the first line, Chrome compiles the whole script while it downloads, instead
+ * of each function when it is first called. For other browsers it is only a comment.
+ */
+const COMPILE_HINT = Buffer.from('//# allFunctionsCalledOnLoad\n');
+
+/**
  * Reads the built site into memory.
  *
  * It is a handful of small files, and answering from a map means that no request
@@ -39,9 +45,11 @@ export function loadAssets(directory: string): Map<string, Asset> {
   }
 
   for (const file of files) {
-    const type = TYPES[extname(file)];
+    const extension = extname(file);
+    const type = TYPES[extension];
     if (!type) continue;
-    const body = readFileSync(file);
+    const content = readFileSync(file);
+    const body = extension === '.js' ? Buffer.concat([COMPILE_HINT, content]) : content;
     const payload = new Payload(body, type, 11);
     const path = `/${relative(directory, file).split(sep).join('/')}`;
     if (path === '/index.html') {
