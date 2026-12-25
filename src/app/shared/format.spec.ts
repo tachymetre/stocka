@@ -43,12 +43,12 @@ describe('format', () => {
     expect(formatCompact(value)).toBe(expected);
   });
 
-  it('writes prices exactly like Intl, which is too slow to start', () => {
+  it('writes prices exactly like Intl, which is too slow to start', async () => {
     const price = fc.record({
       units: fc.integer({ min: -1e12, max: 1e12 }),
       decimals: fc.integer({ min: 0, max: 6 }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(price, ({ units, decimals }) => {
         const intl = new Intl.NumberFormat('en-US', {
           minimumFractionDigits: decimals,
@@ -60,13 +60,13 @@ describe('format', () => {
     );
   });
 
-  it('writes large numbers exactly like Intl', () => {
+  it('writes large numbers exactly like Intl', async () => {
     const intl = new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 4 });
     // Any number of digits is equally likely, or almost all numbers would be in the trillions.
     const large = fc
       .tuple(fc.integer({ min: 1_000, max: 999_999 }), fc.integer({ min: -3, max: 8 }))
       .map(([digits, power]) => Math.round(digits * 10 ** power));
-    fc.assert(
+    await fc.assert(
       fc.property(large, (value) => {
         // Halfway between two results, either of them is right.
         fc.pre(!/^\d{4}50*$/.test(String(value)));

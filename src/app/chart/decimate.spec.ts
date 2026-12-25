@@ -18,8 +18,8 @@ const windowOf = prices.chain((values) =>
 );
 
 describe('decimate', () => {
-  it('keeps the first, last, lowest and highest value and the order', () => {
-    fc.assert(
+  it('keeps the first, last, lowest and highest value and the order', async () => {
+    await fc.assert(
       fc.property(windowOf, size, ({ values, from, to }, bucket) => {
         const indices = picked(values, from, to, bucket);
         const all = values.slice(from, to);
@@ -33,8 +33,8 @@ describe('decimate', () => {
     );
   });
 
-  it('keeps the lowest and highest value of every single bucket', () => {
-    fc.assert(
+  it('keeps the lowest and highest value of every single bucket', async () => {
+    await fc.assert(
       fc.property(windowOf, size, ({ values, from, to }, bucket) => {
         const indices = picked(values, from, to, bucket);
         for (let start = Math.floor(from / bucket) * bucket; start < to; start += bucket) {

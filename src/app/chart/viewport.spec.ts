@@ -27,8 +27,8 @@ function expectValid(view: Viewport, bars: number): void {
 }
 
 describe('viewport', () => {
-  it('stays inside the data and never gets too narrow, whatever happens to it', () => {
-    fc.assert(
+  it('stays inside the data and never gets too narrow, whatever happens to it', async () => {
+    await fc.assert(
       fc.property(
         caseOf,
         fc.double({ min: 0.001, max: 1_000, noNaN: true }),
@@ -91,8 +91,8 @@ describe('visibleBars', () => {
     expect(visibleBars({ from: 1.999999, to: 7.000001 }, 10)).toEqual({ first: 2, end: 7 });
   });
 
-  it('sees the same bars again after zooming in and out', () => {
-    fc.assert(
+  it('sees the same bars again after zooming in and out', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 5_000 }),
         fc.integer({ min: 100, max: 5_000 }),

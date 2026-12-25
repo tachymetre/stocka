@@ -28,10 +28,10 @@ describe('ZoneClock', () => {
     expect(new ZoneClock('Asia/Kolkata').offsetAt(seconds('2026-07-01T00:00:00Z'))).toBe(5.5 * 3600);
   });
 
-  it('agrees with Intl for any time since 1970', () => {
+  it('agrees with Intl for any time since 1970', async () => {
     const zones = ['America/New_York', 'Europe/London', 'Australia/Sydney', 'America/Sao_Paulo', 'Asia/Hong_Kong'];
     const clocks = new Map(zones.map((zone) => [zone, new ZoneClock(zone)]));
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...zones), fc.integer({ min: 0, max: seconds('2030-01-01T00:00:00Z') }), (zone, time) => {
         expect(clocks.get(zone)?.offsetAt(time)).toBe(slowOffset(zone, time));
       }),

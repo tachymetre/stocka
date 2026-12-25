@@ -190,8 +190,12 @@ test('a page that nobody touches does nothing', async ({ page, stocka }) => {
   };
   await stocka.open('/?symbol=AAPL');
   await stocka.expectQuote('Apple Inc.', '273.55');
-  await page.waitForLoadState('networkidle');
-  const before = await busy();
-  await page.waitForTimeout(1_000);
-  expect((await busy()) - before).toBeLessThan(1);
+  // As soon as everything has arrived, there is a whole second without any script.
+  await expect
+    .poll(async () => {
+      const before = await busy();
+      await page.waitForTimeout(1_000);
+      return (await busy()) - before;
+    })
+    .toBe(0);
 });
