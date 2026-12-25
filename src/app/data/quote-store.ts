@@ -96,7 +96,10 @@ export class QuoteStore {
     const lookup = this.#lookup();
     if (!quote || !lookup) return [];
     const dataset = newestBars(lookup.frame);
-    return [quote.session, ...this.comparison.symbols().map((symbol) => this.comparison.sessionOf(symbol, dataset))];
+    return [
+      quote.session,
+      ...this.comparison.symbols().map((symbol) => this.comparison.sessionOf(symbol, dataset)),
+    ];
   });
 
   readonly isLoading = computed(() => {

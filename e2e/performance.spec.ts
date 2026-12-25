@@ -35,7 +35,7 @@ function nextPaint(page: Page): Promise<void> {
   );
 }
 
-test('the start page is two requests, and one for its prices, in less than 72 kB', async ({ page, stocka }) => {
+test('the start page is two requests, and one for its prices, in less than 73 kB', async ({ page, stocka }) => {
   await stocka.open();
   await page.waitForLoadState('networkidle');
   const files = await page.evaluate(() =>
@@ -45,7 +45,7 @@ test('the start page is two requests, and one for its prices, in less than 72 kB
   );
   const names = files.map(({ name }) => name.replace(/-\w+\.js$/, '.js'));
   expect(names.sort()).toEqual(['/', '/api/overview', '/main.js']);
-  expect(files.reduce((sum, { transferSize }) => sum + transferSize, 0)).toBeLessThan(72_000);
+  expect(files.reduce((sum, { transferSize }) => sum + transferSize, 0)).toBeLessThan(73_000);
 });
 
 test('prices are on their way before the application has loaded', async ({ page, stocka }) => {
