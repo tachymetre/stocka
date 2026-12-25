@@ -458,21 +458,22 @@ app-headline {
   gap: 8px 24px;
 }
 
-/* A long name wraps next to the button, which is as high as one line of it. */
+/* The name has a line for itself, so that it only needs a second one if it is really long. */
 .title {
   display: grid;
-  grid-template-columns: minmax(0, max-content) auto;
+  grid-template-columns: minmax(0, max-content) 1fr;
+  align-items: center;
   align-content: start;
-  justify-content: start;
   gap: 0 12px;
 }
 
-.title button {
-  height: 30px;
+.title h1 {
+  grid-column: 1 / -1;
 }
 
-.title p {
-  grid-column: 1 / -1;
+.title button {
+  justify-self: start;
+  height: 30px;
 }
 
 /* Never narrower than a full price line, so nothing wraps when the prices arrive. */

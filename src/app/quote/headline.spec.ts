@@ -81,11 +81,11 @@ describe('Headline', () => {
       expect(button.ariaPressed).toBe('false');
     });
 
-    it('waits until it is known which stock this is', () => {
+    it('keeps its place free until it is known which stock this is', () => {
       const { page, button } = show(null);
-      expect(button.disabled).toBe(true);
+      expect(button.style.visibility).toBe('hidden');
       change(page, { quote: NVIDIA });
-      expect(button.disabled).toBe(false);
+      expect(button.style.visibility).toBe('');
     });
 
     it('has no use when the list is full, except to make room', () => {
