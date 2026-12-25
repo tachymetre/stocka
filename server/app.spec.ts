@@ -102,6 +102,8 @@ describe('GET /api/chart/:symbol', () => {
     ['a missing symbol', '/api/chart/', 400, 'bad_request'],
     ['an unknown range', '/api/chart/AAPL?range=7y', 400, 'bad_request'],
     ['minute bars of a mutual fund', '/api/chart/VFIAX?range=1d', 404, 'not_found'],
+    ['five-minute bars that come back empty', '/api/chart/VFIAX?range=5d', 404, 'not_found'],
+    ['a stock that was delisted long ago', '/api/chart/GONE', 404, 'not_found'],
     ['a Yahoo outage', '/api/chart/E500', 502, 'upstream'],
     ['HTML instead of JSON', '/api/chart/EHTML', 502, 'upstream'],
     ['JSON in an unknown shape', '/api/chart/ESHAPE', 502, 'upstream'],

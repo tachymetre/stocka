@@ -30,8 +30,9 @@ export class Payload {
   }
 
   static json(value: unknown): Payload {
-    // Quality 5 is within a few percent of the maximum here, at a fraction of the time.
-    return new Payload(JSON.stringify(value), 'application/json; charset=utf-8', 5);
+    // Lists of small numbers do not get smaller with the levels 4 to 9, only slower. Level 11
+    // saves 13 percent, but needs half a second for the longest history. This one needs 4 ms.
+    return new Payload(JSON.stringify(value), 'application/json; charset=utf-8', 3);
   }
 
   get compressible(): boolean {

@@ -21,7 +21,7 @@ export interface Bars {
 /**
  * `Bars` as sent over the wire: integers, stored as small differences.
  *
- * A 45-year daily history is about 90 kB compressed in this form, against 200 kB
+ * A daily history of 46 years is about 130 kB compressed in this form, against 270 kB
  * for the usual array of objects, and it is still plain JSON.
  */
 export interface EncodedBars {

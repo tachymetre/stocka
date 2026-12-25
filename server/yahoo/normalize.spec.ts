@@ -198,14 +198,21 @@ describe('normalizeChart', () => {
     expect(quote).toMatchObject({ price: 12.5, previousClose: null, open: null });
   });
 
+  it('takes the price from the last bar when it is missing', () => {
+    const { quote } = normalizeChart(
+      yahooChart({ meta: { regularMarketPrice: undefined, regularMarketTime: undefined } }),
+    );
+    expect(quote).toMatchObject({ price: 12.5, time: utc('2026-12-23'), previousClose: 11.8, open: 12 });
+  });
+
   it.each([
-    ['nothing', undefined],
-    ['null', null],
-    ['an empty object', {}],
-    ['no result', { chart: { result: null, error: null } }],
-    ['a result without a price', { chart: { result: [{ meta: { symbol: 'ACME' } }] } }],
-  ])('rejects %s', (_, raw) => {
-    expect(() => normalizeChart(raw)).toThrow('unexpected format');
+    ['nothing', undefined, 'unexpected format'],
+    ['null', null, 'unexpected format'],
+    ['an empty object', {}, 'unexpected format'],
+    ['no result', { chart: { result: null, error: null } }, 'unexpected format'],
+    ['a symbol without any price', { chart: { result: [{ meta: { symbol: 'ACME' } }] } }, 'no prices'],
+  ])('rejects %s', (_, raw, message) => {
+    expect(() => normalizeChart(raw)).toThrow(message);
   });
 });
 
