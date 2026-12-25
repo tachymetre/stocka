@@ -570,7 +570,7 @@ app-live-button button[aria-pressed='true']::before {
 .flash::after {
   position: absolute;
   z-index: -1;
-  inset: 0 -4px;
+  inset: 0 -3px;
   border-radius: 4px;
   background: var(--flash);
   opacity: 0;
