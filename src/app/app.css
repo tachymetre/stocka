@@ -251,14 +251,13 @@ app-lookup-error {
   padding-top: 32px;
 }
 
-/* index.html sets this when it already knows that something else will be shown. */
-[data-view='quote'] app-welcome,
-[data-view='watchlist'] app-watchlist {
-  visibility: hidden;
-}
-
+/* index.html sets these when it already knows that something else will be shown. */
 [data-view='quote'] app-welcome {
   display: none;
+}
+
+[data-view='watchlist'] app-watchlist {
+  visibility: hidden;
 }
 
 /* Watchlist */
