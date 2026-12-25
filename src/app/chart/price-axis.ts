@@ -66,8 +66,9 @@ export function logTicks(low: number, high: number, maxTicks: number, floor: num
   if (floor === 0) {
     climb(low, high);
   } else {
+    // With two decimals, everything below -99.99% would be -100%.
+    climb(Math.max(low, floor * 0.9999), floor - floor / ratio);
     // Percentages have a zero, whatever happens above and below it.
-    climb(low, floor - floor / ratio);
     ticks.push({ value: 0, decimals: 0 });
     climb(floor - floor * ratio, high);
   }
