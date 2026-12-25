@@ -1,4 +1,5 @@
 import { Component, computed, effect, input, signal } from '@angular/core';
+import { STRENGTH_NAME } from '../chart/indicators';
 import type { Excerpt } from '../chart/price-chart';
 import { changeAt } from '../chart/summary';
 import { visibleBars } from '../chart/viewport';
@@ -148,8 +149,8 @@ export class HistoryTable {
     const { first, end } = this.#range();
     const others = compared.flatMap(({ symbol, close }) => (close ? [{ symbol, close }] : []));
     const symbols = others.map(({ symbol }) => symbol);
-    const calculated = [...averages, ...(strength ? [{ symbol: 'RSI 14', close: strength }] : [])];
-    const more = [...others, ...calculated];
+    const more = [...others, ...averages];
+    if (strength) more.push({ symbol: STRENGTH_NAME, close: strength });
     const stamp = (index: number) => {
       const iso = new Date(bars.time[index] * 1000).toISOString();
       return intraday ? iso.slice(0, 16).replace('T', ' ') : iso.slice(0, 10);
