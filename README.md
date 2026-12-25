@@ -55,6 +55,8 @@ npm run serve
   with suggestions while typing.
 - **Eight time frames** from one day to the full history, as a line or as candles.
 - **Compare** up to four stocks in one chart, in percent and across time zones.
+- **Linear or logarithmic scale.** On the second one, the same height is always the same change in
+  percent. That keeps decades readable, and stocks that grew at very different speeds comparable.
 - **Indicators**: moving averages of 50 and 200 bars, and the relative strength index (RSI).
 - **Zoom and move** with the wheel, by dragging, pinching, double-clicking, with buttons or the
   keyboard, or by moving the window in the strip that shows the whole history.
@@ -67,6 +69,11 @@ npm run serve
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/compare-dark.webp">
   <img src="docs/compare-light.webp" alt="Four lines in one chart: how much Apple, Microsoft, Nvidia and the S&P 500 have gained or lost since the start of the year shown, each with its name at the end of its line">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/log-dark.webp">
+  <img src="docs/log-light.webp" alt="The same four on a logarithmic scale since 1980: all lines rise steadily from 0%, up to several hundred thousand percent, and every one of them can be followed">
 </picture>
 
 <picture>
@@ -83,8 +90,8 @@ Compared with the version before the rewrite, which drew SVG charts with D3 and 
 |                                                     | Before  | After   |
 | --------------------------------------------------- | ------- | ------- |
 | Start page on a slow phone, until it can be read    | 1160 ms | 270 ms  |
-| Download for the start page                         | 125 KB  | 64 KB   |
-| JavaScript and CSS after unpacking                  | 522 KB  | 199 KB  |
+| Download for the start page                         | 125 KB  | 65 KB   |
+| JavaScript and CSS after unpacking                  | 522 KB  | 201 KB  |
 | Show the full history (46 years, 12,000 days)       | 204 ms  | 20 ms   |
 | One step of zooming in the full history             | 52 ms   | 1.8 ms  |
 
@@ -194,20 +201,24 @@ apart, in light and in dark mode, also with red-green colour blindness. The same
 averages next to a line or to candles. And nobody has to rely on colours, because each line has its
 name at its end.
 
+On a logarithmic axis, labels at equal steps would be crowded at the top and leave holes at the
+bottom. So the steps grow with the price: 4, 20, 100, 400 and 2,000 for the S&P 500 since 1927. A
+price below zero, like that of oil in April 2020, has no logarithm. The chart shows it at the bottom.
+
 ## Tests
 
 `npm test` runs more than 600 tests in about ten seconds:
 
 - **Unit tests** for all calculations. Some of them do not check examples but rules, with a hundred
   or more random cases each: zooming never leaves the data, decoding returns what was encoded,
-  prices look exactly like those of `Intl`, a line never uses a price from the future. The RSI has to
-  give the numbers of the example that is in every textbook.
+  prices look exactly like those of `Intl`, a line never uses a price from the future, labels never
+  come too close. The RSI has to give the numbers of the example that is in every textbook.
 - **Component tests** for each part of the page and for the page as a whole.
 - **Integration tests** for the server with real connections to a simulated Yahoo that also
   misbehaves: it hangs, breaks off in the middle of an answer, limits requests, sends HTML instead
   of data, and lets sessions expire.
 
-`npm run e2e` runs about 170 tests in about a minute, against the production build in a real
+`npm run e2e` runs about 175 tests in about a minute, against the production build in a real
 browser. The first time, get that browser with `npx playwright install chromium`. The main flows were
 also compared in Firefox 162 and WebKitGTK 2.52, which shares its engine with Safari: every value on
 the page was the same.
@@ -219,11 +230,11 @@ GitHub runs all of these tests for every pull request and every change of `maste
 | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | [smoke](e2e/smoke.spec.ts)                               | Every example opens, nothing is loaded from elsewhere, readable without scripts   |
 | [lookup](e2e/lookup.spec.ts)                             | The way from a ticker to all its figures, suggestions, links, history             |
-| [chart](e2e/chart.spec.ts)                               | Time frames, every way to zoom and move, reading values, candles, dark mode       |
+| [chart](e2e/chart.spec.ts)                               | Time frames, every way to zoom and move, values, candles, both scales, dark mode  |
 | [compare](e2e/compare.spec.ts)                           | Several stocks in one chart: the same numbers as on their own pages, time zones   |
 | [indicators](e2e/indicators.spec.ts)                     | Averages and RSI, calculated again from the raw prices, and their menu            |
 | [downloads](e2e/downloads.spec.ts)                       | The contents of the CSV files                                                     |
-| [trouble](e2e/trouble.spec.ts)                           | Unknown symbols, attacks, outages, no connection, answers in the wrong order      |
+| [trouble](e2e/trouble.spec.ts)                           | Unknown symbols, attacks, outages, strange prices, answers in the wrong order     |
 | [phone](e2e/phone.spec.ts)                               | Touch gestures, narrow screens                                                    |
 | [accessibility](e2e/accessibility.spec.ts)               | Automatic checks in light and dark, keyboard, screen readers, large text          |
 | [performance](e2e/performance.spec.ts)                   | Size, speed, nothing jumps, no memory leaks, no work while idle                   |
