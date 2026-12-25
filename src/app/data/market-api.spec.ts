@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { FakeServer, chartUrl, sampleDetails } from '../../testing/fake-server';
+import type { OverviewLine } from '../../../shared/api';
+import { FakeServer, chartUrl, sampleDetails, sampleOverview } from '../../testing/fake-server';
 import { MarketApi, MarketError } from './market-api';
 
 const YEAR = chartUrl('AAPL', '1y');
@@ -50,8 +51,60 @@ describe('MarketApi', () => {
     expect(await api.chart('AAPL', '1y')).toBe(first);
     expect(server.countOf(YEAR)).toBe(1);
     pass(31);
-    expect(await api.chart('AAPL', '1y')).not.toBe(first);
+    server.stock({ price: 274 });
+    expect((await api.chart('AAPL', '1y')).quote.price).toBe(274);
     expect(server.countOf(YEAR)).toBe(2);
+  });
+
+  describe('for someone who follows the prices', () => {
+    it('asks for news, however young the last answer is', async () => {
+      await api.chart('AAPL', '1y');
+      server.stock({ price: 274 });
+      expect((await api.refreshChart('AAPL', '1y')).quote.price).toBe(274);
+      // The server must not repeat what it remembers either.
+      expect(server.liveRequests).toEqual([YEAR]);
+      // From now on, this is the latest price for everyone.
+      expect((await api.chart('AAPL', '1y')).quote.price).toBe(274);
+      expect(server.countOf(YEAR)).toBe(2);
+    });
+
+    it('returns the same object when nothing has changed', async () => {
+      const first = await api.chart('AAPL', '1y');
+      pass(25);
+      expect(await api.refreshChart('AAPL', '1y')).toBe(first);
+      // It is as good as new.
+      pass(25);
+      expect(await api.chart('AAPL', '1y')).toBe(first);
+      expect(server.countOf(YEAR)).toBe(2);
+    });
+
+    it('keeps what it knows when that fails', async () => {
+      const first = await api.chart('AAPL', '1y');
+      server.fail(YEAR, 'rate_limited', 503);
+      expect((await errorOf(api.refreshChart('AAPL', '1y'))).code).toBe('rate_limited');
+      expect(api.peekChart('AAPL', '1y')).toBe(first);
+    });
+
+    it('asks for key figures once a minute', async () => {
+      const first = await api.details('AAPL');
+      pass(59);
+      expect(await api.refreshDetails('AAPL')).toBe(first);
+      expect(server.countOf(DETAILS)).toBe(1);
+      pass(2);
+      server.stock({}, sampleDetails({ bid: 274 }));
+      expect((await api.refreshDetails('AAPL')).bid).toBe(274);
+      expect(server.liveRequests).toEqual([DETAILS]);
+    });
+
+    it('asks for news about a whole list', async () => {
+      const prices: number[] = [];
+      const note = (line: OverviewLine) => 'price' in line && prices.push(line.price);
+      await api.overviews(['AAPL'], note);
+      server.overview(sampleOverview({ price: 274 }));
+      await api.overviews(['AAPL'], note, { isLive: true });
+      expect(prices).toEqual([273.5, 274]);
+      expect(server.liveRequests).toEqual(['/api/overview?symbols=AAPL']);
+    });
   });
 
   it('shares one request between everyone who asks at the same time', async () => {

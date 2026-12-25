@@ -1,0 +1,232 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import type { Quote } from '../../../shared/api';
+import { LivePrices } from './live-prices';
+import { QuoteStore } from './quote-store';
+import { WatchlistStore } from './watchlist-store';
+
+const SECOND = 1_000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+const NOON = Date.UTC(2026, 11, 23, 17);
+
+type Session = Quote['session'];
+/** Trading hours, relative to noon. */
+const session = (from: number, to: number): Session => ({
+  start: (NOON + from) / 1000,
+  end: (NOON + to) / 1000,
+});
+const OPEN = session(-2 * HOUR, 4 * HOUR);
+const CLOSED = session(-10 * HOUR, -4 * HOUR);
+
+/** Stands for one of the two stores: what it shows, and how often it was asked to refresh. */
+function fakeStore(sessions: Session[]) {
+  return {
+    lookup: signal<object | null>(null),
+    sessions: signal(sessions),
+    refresh: vi.fn(async () => true),
+  };
+}
+
+let page: ReturnType<typeof fakeStore>;
+let list: ReturnType<typeof fakeStore>;
+let live: LivePrices;
+let isHidden: boolean;
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOON, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  isHidden = false;
+  vi.spyOn(document, 'hidden', 'get').mockImplementation(() => isHidden);
+  page = fakeStore([]);
+  list = fakeStore([OPEN]);
+  TestBed.configureTestingModule({
+    providers: [
+      { provide: QuoteStore, useValue: page },
+      { provide: WatchlistStore, useValue: list },
+    ],
+  });
+  live = TestBed.inject(LivePrices);
+  live.start();
+  TestBed.tick();
+});
+
+/** Lets time go by, and everything happen that is due. */
+async function pass(milliseconds: number): Promise<void> {
+  await vi.advanceTimersByTimeAsync(milliseconds);
+  TestBed.tick();
+}
+
+/** How often a store was asked to refresh while time went by. */
+async function refreshesIn(milliseconds: number, store = list): Promise<number> {
+  const before = store.refresh.mock.calls.length;
+  await pass(milliseconds);
+  return store.refresh.mock.calls.length - before;
+}
+
+function setHidden(hidden: boolean): void {
+  isHidden = hidden;
+  document.dispatchEvent(new Event('visibilitychange'));
+}
+
+describe('LivePrices', () => {
+  it('asks for news every 15 seconds while an exchange is open', async () => {
+    expect(await refreshesIn(15 * SECOND - 1)).toBe(0);
+    expect(await refreshesIn(1)).toBe(1);
+    expect(await refreshesIn(MINUTE)).toBe(4);
+    expect(live.isOpen()).toBe(true);
+  });
+
+  it('is about what is on the screen', async () => {
+    await pass(10 * SECOND);
+    page.sessions.set([OPEN]);
+    page.lookup.set({});
+    TestBed.tick();
+    // The page of a stock has just asked for everything itself.
+    expect(await refreshesIn(15 * SECOND - 1, page)).toBe(0);
+    expect(await refreshesIn(1, page)).toBe(1);
+    expect(list.refresh).not.toHaveBeenCalled();
+    page.lookup.set(null);
+    TestBed.tick();
+    expect(await refreshesIn(15 * SECOND)).toBe(1);
+  });
+
+  it('knows an exchange is open as soon as the first price arrives', async () => {
+    page.lookup.set({});
+    TestBed.tick();
+    expect(live.isOpen()).toBe(false);
+    await pass(4 * SECOND);
+    page.sessions.set([OPEN]);
+    TestBed.tick();
+    expect(live.isOpen()).toBe(true);
+    expect(await refreshesIn(11 * SECOND, page)).toBe(1);
+  });
+
+  it('asks less often for longer lists', async () => {
+    const often = async (count: number) => {
+      list.sessions.set(Array.from({ length: count }, () => OPEN));
+      TestBed.tick();
+      await pass(2 * MINUTE);
+      return refreshesIn(6 * MINUTE);
+    };
+    expect(await often(5)).toBe(24);
+    expect(await often(10)).toBe(12);
+    expect(await often(30)).toBe(4);
+    // Only those that are traded count.
+    list.sessions.set([OPEN, ...Array.from({ length: 29 }, () => CLOSED)]);
+    TestBed.tick();
+    await pass(2 * MINUTE);
+    expect(await refreshesIn(MINUTE)).toBe(4);
+  });
+
+  it('rests while nobody can see the page, and catches up right after', async () => {
+    setHidden(true);
+    expect(await refreshesIn(HOUR)).toBe(0);
+    setHidden(false);
+    expect(await refreshesIn(0)).toBe(1);
+    expect(await refreshesIn(MINUTE)).toBe(4);
+    // A short look at something else changes nothing.
+    await pass(5 * SECOND);
+    setHidden(true);
+    await pass(2 * SECOND);
+    setHidden(false);
+    expect(await refreshesIn(8 * SECOND - 1)).toBe(0);
+    expect(await refreshesIn(1)).toBe(1);
+  });
+
+  it('can be paused', async () => {
+    live.toggle();
+    TestBed.tick();
+    expect(live.isPaused()).toBe(true);
+    expect(await refreshesIn(HOUR)).toBe(0);
+    // Not even a look at another window changes that.
+    setHidden(true);
+    setHidden(false);
+    expect(await refreshesIn(HOUR)).toBe(0);
+    live.toggle();
+    TestBed.tick();
+    expect(await refreshesIn(0)).toBe(1);
+    expect(await refreshesIn(MINUTE)).toBe(4);
+  });
+
+  it('stays awake for half an hour after the closing bell', async () => {
+    list.sessions.set([session(-6 * HOUR, 20 * SECOND)]);
+    TestBed.tick();
+    expect(await refreshesIn(MINUTE)).toBe(4);
+    expect(live.isOpen()).toBe(false);
+    await pass(28 * MINUTE);
+    expect(await refreshesIn(MINUTE)).toBe(4);
+    await pass(2 * MINUTE);
+    expect(await refreshesIn(20 * MINUTE)).toBe(2);
+  });
+
+  it('looks every ten minutes whether a new day has begun', async () => {
+    list.sessions.set([CLOSED, null]);
+    TestBed.tick();
+    expect(await refreshesIn(10 * MINUTE - 1)).toBe(0);
+    expect(await refreshesIn(1)).toBe(1);
+    expect(await refreshesIn(HOUR)).toBe(6);
+    // It has.
+    list.sessions.set([session(HOUR, 8 * HOUR)]);
+    TestBed.tick();
+    expect(await refreshesIn(MINUTE)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('is there for the opening bell when it knows the time', async () => {
+    list.sessions.set([session(4 * MINUTE, 6 * HOUR)]);
+    TestBed.tick();
+    expect(await refreshesIn(4 * MINUTE - 1)).toBe(0);
+    expect(live.isOpen()).toBe(false);
+    expect(await refreshesIn(1)).toBe(1);
+    expect(live.isOpen()).toBe(true);
+    expect(await refreshesIn(MINUTE)).toBe(4);
+  });
+
+  it('waits longer and longer while nobody answers', async () => {
+    list.refresh.mockImplementation(async () => false);
+    const pauses: number[] = [];
+    for (let last = NOON; pauses.length < 7; ) {
+      const calls = list.refresh.mock.calls.length;
+      while (list.refresh.mock.calls.length === calls) await pass(SECOND);
+      pauses.push((Date.now() - last) / SECOND);
+      last = Date.now();
+    }
+    expect(pauses).toEqual([15, 30, 60, 120, 240, 300, 300]);
+    list.refresh.mockImplementation(async () => true);
+    await pass(5 * MINUTE);
+    expect(await refreshesIn(MINUTE)).toBe(4);
+  });
+
+  it('does not ask again before it has an answer', async () => {
+    let answer = (_: boolean) => {};
+    list.refresh.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    expect(await refreshesIn(2 * MINUTE)).toBe(1);
+    setHidden(true);
+    setHidden(false);
+    expect(await refreshesIn(2 * MINUTE)).toBe(0);
+    answer(true);
+    expect(await refreshesIn(15 * SECOND - 1)).toBe(0);
+    expect(await refreshesIn(1)).toBe(1);
+  });
+
+  it('does not blame the next stock for the problems of the last one', async () => {
+    let answer = (_: boolean) => {};
+    page.sessions.set([OPEN]);
+    page.refresh.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    page.lookup.set({});
+    TestBed.tick();
+    await pass(15 * SECOND);
+    page.lookup.set({});
+    TestBed.tick();
+    await pass(5 * SECOND);
+    answer(false);
+    expect(await refreshesIn(10 * SECOND - 1, page)).toBe(0);
+    expect(await refreshesIn(1, page)).toBe(1);
+  });
+
+  it('has nothing to do without any stocks', async () => {
+    list.sessions.set([]);
+    TestBed.tick();
+    expect(await refreshesIn(HOUR)).toBe(0);
+    expect(live.isOpen()).toBe(false);
+  });
+});
