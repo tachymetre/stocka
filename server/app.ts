@@ -42,7 +42,7 @@ async function handle(
   }
   if (url.pathname.startsWith('/api/')) {
     const startedAt = performance.now();
-    const [resource, answer] = await query(url, market);
+    const [resource, answer] = await query(url, market, wantsNews(request));
     await sendPayload(request, response, answer.value, {
       'cache-control': `public, max-age=${MAX_AGE[resource]}`,
       'server-timing': `cache;desc=${answer.state}, app;dur=${(performance.now() - startedAt).toFixed(1)}`,
@@ -70,12 +70,13 @@ async function sendOverviews(
     'content-type': 'application/x-ndjson',
     'cache-control': 'no-store',
   });
+  const isLive = wantsNews(request);
   // All workers take their symbols from the same iterator, so each one gets the next.
   const waiting = symbols.values();
   const work = async () => {
     for (const symbol of waiting) {
       const line: OverviewLine = await market
-        .overview(symbol)
+        .overview(symbol, isLive)
         .catch((error: unknown) => ({ symbol, ...describe(error).body }));
       // Nobody listens any more.
       if (response.destroyed) return;
@@ -88,14 +89,19 @@ async function sendOverviews(
   response.end();
 }
 
-async function query(url: URL, market: Market): Promise<[Resource, Answer]> {
+/** Whether a browser was told to check for news, instead of using what somebody remembers. */
+function wantsNews(request: IncomingMessage): boolean {
+  return /\b(max-age=0|no-cache)\b/.test(request.headers['cache-control'] ?? '');
+}
+
+async function query(url: URL, market: Market, isLive: boolean): Promise<[Resource, Answer]> {
   const [, , resource, symbol, ...rest] = url.pathname.split('/');
   if (rest.length === 0) {
     switch (resource) {
       case 'chart':
-        return [resource, await market.chart(parseSymbol(symbol), parseDataset(url))];
+        return [resource, await market.chart(parseSymbol(symbol), parseDataset(url), isLive)];
       case 'details':
-        return [resource, await market.details(parseSymbol(symbol))];
+        return [resource, await market.details(parseSymbol(symbol), isLive)];
       case 'search':
         return [resource, await market.search(parseQuery(url))];
     }

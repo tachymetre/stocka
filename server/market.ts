@@ -19,6 +19,15 @@ const POLICY = {
   search: { freshMs: 24 * HOUR, staleMs: 24 * HOUR },
 } satisfies Record<string, CachePolicy>;
 
+/**
+ * For browsers that follow the prices. They have an old answer already and wait for a new one, but
+ * all of them together do not make Yahoo busier than this.
+ */
+const LIVE_POLICY = {
+  chart: { freshMs: 10 * SECOND, staleMs: 0 },
+  details: { freshMs: MINUTE, staleMs: 0 },
+} satisfies Record<string, CachePolicy>;
+
 export interface Answer {
   readonly value: Payload;
   readonly state: CacheState;
@@ -36,8 +45,9 @@ export class Market {
     this.#cache = cache;
   }
 
-  chart(symbol: string, dataset: Dataset): Promise<Answer> {
-    return this.#cache.get(`chart:${dataset}:${symbol}`, POLICY.chart, async () => {
+  chart(symbol: string, dataset: Dataset, isLive = false): Promise<Answer> {
+    const { chart: policy } = isLive ? LIVE_POLICY : POLICY;
+    return this.#cache.get(`chart:${dataset}:${symbol}`, policy, async () => {
       const chart = normalizeChart(await this.#yahoo.chart(symbol, dataset));
       // The headline comes from the year, so that one is useful even without a single bar.
       if (chart.bars.t.length === 0 && dataset !== '1y') {
@@ -50,13 +60,14 @@ export class Market {
   }
 
   /** A line for a list. Its chart stays in memory, ready for whoever clicks on it. */
-  async overview(symbol: string): Promise<Overview> {
-    const { value } = await this.chart(symbol, '1y');
+  async overview(symbol: string, isLive = false): Promise<Overview> {
+    const { value } = await this.chart(symbol, '1y', isLive);
     return this.#overviews.get(value)!;
   }
 
-  details(symbol: string): Promise<Answer> {
-    return this.#cache.get(`details:${symbol}`, POLICY.details, async () => {
+  details(symbol: string, isLive = false): Promise<Answer> {
+    const { details: policy } = isLive ? LIVE_POLICY : POLICY;
+    return this.#cache.get(`details:${symbol}`, policy, async () => {
       const raw = await this.#yahoo.details(symbol).catch((error: unknown) => {
         // Indices and currencies have no fundamentals. That is an answer, not a failure.
         if (error instanceof ApiError && error.code === 'not_found') return null;
