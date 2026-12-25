@@ -95,11 +95,28 @@ describe('App', () => {
     expect(textOf(find(page, 'h1'))).toBe('Microsoft Corporation');
   });
 
+  it('builds the page for the first quote before anyone asks for it', async () => {
+    expect(has('app-quote-page')).toBe(false);
+    await vi.waitFor(() => expect(has('app-quote-page.ahead')).toBe(true));
+    const quotePage = find(page, 'app-quote-page');
+    expect(textOf(find(page, 'h1'))).toBe('Look up a stock');
+
+    await lookUp('AAPL');
+    expect(find(page, 'app-quote-page:not(.ahead)')).toBe(quotePage);
+    expect(textOf(find(page, 'h1'))).toBe('Apple Inc.');
+
+    await lookUp('NOPE');
+    expect(textOf(find(page, 'h1'))).toBe('Nothing found for NOPE');
+    expect(find(page, 'app-quote-page.ahead')).toBe(quotePage);
+    // Nothing of the old stock may show up with the next one.
+    expect(quotePage.textContent).not.toMatch(/Apple|273\.50|2026/);
+  });
+
   it('suggests other symbols for an unknown one, and follows the suggestion', async () => {
     server.matches('apple', [{ symbol: 'AAPL', name: 'Apple Inc.', exchange: '', type: 'EQUITY' }]);
     await lookUp('apple');
     expect(textOf(find(page, '[role=alert]'))).toContain('Nothing found for APPLE');
-    expect(has('app-quote-page')).toBe(false);
+    expect(has('app-quote-page:not(.ahead)')).toBe(false);
     expect(() => find(page, 'button', 'Try again')).toThrow();
     find(page, '.examples a', 'AAPL Apple Inc.').click();
     await update();

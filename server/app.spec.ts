@@ -227,6 +227,14 @@ describe('GET /api/details/:symbol', () => {
     expect(upstream('getcrumb')).toHaveLength(2);
   });
 
+  it('does not even ask for a session while Yahoo refuses them', async () => {
+    yahoo.refuseSessions();
+    expect((await get('/api/details/AAPL')).status).toBe(429);
+    const before = yahoo.requests.length;
+    expect((await get('/api/details/MSFT')).status).toBe(429);
+    expect(yahoo.requests).toHaveLength(before);
+  });
+
   it('returns empty fields for an index', async () => {
     const response = await get('/api/details/%5EGSPC');
     expect(response.status).toBe(200);
@@ -250,6 +258,51 @@ describe('GET /api/search', () => {
     await get('/api/search?q=Apple');
     await get('/api/search?q=apple');
     expect(upstream('/v1/finance/search')).toHaveLength(1);
+  });
+
+  it('gets the chart ready at the same time when the text can be a symbol', async () => {
+    await get('/api/search?q=aapl');
+    const [suggestions, chart] = [upstream('/v1/finance/search'), upstream('/v8/finance/chart/AAPL')];
+    expect(suggestions).toHaveLength(1);
+    expect(chart).toEqual([expect.stringContaining('range=1y')]);
+    // Whoever presses Enter now gets that one.
+    expect((await get('/api/chart/AAPL')).status).toBe(200);
+    expect(upstream('/v8/finance/chart/AAPL')).toHaveLength(1);
+  });
+
+  it('opens the session for the first key figures as well', async () => {
+    await get('/api/search?q=aapl');
+    await vi.waitFor(() => expect(upstream('getcrumb')).toHaveLength(1));
+    await get('/api/search?q=msft');
+    await get('/api/details/AAPL');
+    expect(upstream('getcrumb')).toHaveLength(1);
+  });
+
+  it.each([
+    ['BRK.B', '/chart/BRK-B'],
+    ['^gspc', '/chart/%5EGSPC'],
+    ['7203.t', '/chart/7203.T'],
+    ['btc-usd', '/chart/BTC-USD'],
+  ])('takes %s for a symbol', async (text, path) => {
+    await get(`/api/search?q=${encodeURIComponent(text)}`);
+    expect(upstream('/chart/')).toEqual([expect.stringContaining(path)]);
+  });
+
+  it.each(['toyota', 'microsoft', 'berkshire hathaway', 'at&t inc'])(
+    'does not take %s for a symbol',
+    async (text) => {
+      await get(`/api/search?q=${encodeURIComponent(text)}`);
+      expect(upstream('/v1/finance/search')).toHaveLength(1);
+      expect(upstream('/chart/')).toEqual([]);
+    },
+  );
+
+  it('does not depend on the chart', async () => {
+    for (const symbol of ['NOPE', 'E500', 'EHANG', 'ECUT']) {
+      expect((await get(`/api/search?q=${symbol}`)).status).toBe(200);
+    }
+    yahoo.refuseSessions();
+    expect((await get('/api/search?q=aapl')).status).toBe(200);
   });
 
   it.each(['/api/search', '/api/search?q=', '/api/search?q=%20', `/api/search?q=${'x'.repeat(41)}`])(

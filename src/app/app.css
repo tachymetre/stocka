@@ -266,6 +266,13 @@ app-quote-page {
   gap: 24px;
 }
 
+/* Not wanted yet, but already laid out at its full width. */
+app-quote-page.ahead {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
 /* Most lookups are done before this delay is over, and then nothing flickers. */
 app-quote-page[aria-busy='true'] > * {
   opacity: 0.55;
