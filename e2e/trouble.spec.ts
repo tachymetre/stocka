@@ -140,13 +140,23 @@ test.describe('when Yahoo has a bad day', () => {
     await expect(page.getByText('Some figures could not be loaded.')).toHaveCount(0);
   });
 
+  test('a stock that was delisted long ago is not found', async ({ page, stocka }) => {
+    await stocka.open('/?symbol=GONE');
+    await expect(alert(page)).toContainText('Nothing found for GONE');
+    await expect(alert(page)).toContainText('Yahoo has no prices for this symbol.');
+  });
+
   test('a fund without minute prices offers the year instead', async ({ page, stocka }) => {
     await stocka.open('/?symbol=VFIAX');
     await stocka.expectQuote('Vanguard 500 Index Admiral', '636.20');
-    await stocka.button('1D').click();
-    await expect(alert(page)).toContainText('There are no prices for this time frame.');
-    await expect(stocka.price).toHaveText('636.20');
-    await expect(stocka.value('Market cap')).toHaveText('4.012T');
+    // Yahoo has two ways to say that it has none: an error, and a chart without rows.
+    for (const frame of ['1D', '5D']) {
+      await stocka.button(frame).click();
+      await expect(stocka.button(frame)).toHaveAttribute('aria-pressed', 'true');
+      await expect(alert(page)).toContainText('There are no prices for this time frame.');
+      await expect(stocka.price).toHaveText('636.20');
+      await expect(stocka.value('Market cap')).toHaveText('4.012T');
+    }
     await stocka.button('Show one year').click();
     await expect(stocka.value('Range')).toHaveText('Dec 23, 2025 – Dec 23, 2026');
     await expect(alert(page)).toHaveCount(0);

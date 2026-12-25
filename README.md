@@ -103,7 +103,7 @@ days that share a pixel into their high and low. That is why 46 years cost about
 Everything around the chart, like the table, only follows when zooming pauses.
 
 **Few requests, little data.** The server sends whole numbers and only the difference between one day
-and the next. That makes 12,000 days 127 KB instead of 250 KB, both compressed. Everything from six
+and the next. That makes 12,000 days 130 KB instead of 270 KB, both compressed. Everything from six
 months up is cut from the same data, so switching between those time frames needs no request at all.
 
 **Nobody waits twice.** The browser and the server each remember what they have seen, show it at

@@ -29,7 +29,8 @@ function number(value: unknown): number | null {
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
 }
 
-const clocks = new Map<string, ZoneClock>();
+/** The first clock takes over ten milliseconds, so it is made before anyone waits for it. */
+const clocks = new Map([['America/New_York', new ZoneClock('America/New_York')]]);
 
 function offsetIn(zone: string | null, fallback: number): (time: number) => number {
   if (!zone) return () => fallback;
@@ -48,19 +49,19 @@ export function normalizeChart(raw: unknown): ChartResponse {
   const result = object(array(object(object(raw)['chart'])['result'])[0]);
   const meta = object(result['meta']);
   const symbol = text(meta['symbol']);
-  const price = number(meta['regularMarketPrice']);
-  if (!symbol || price === null) {
-    throw new ApiError('upstream', 'Yahoo sent a chart in an unexpected format.');
-  }
+  if (!symbol) throw new ApiError('upstream', 'Yahoo sent a chart in an unexpected format.');
 
   const interval = readInterval(text(meta['dataGranularity']));
   const daily = interval === DAY;
   const step = daily ? DAY : MINUTE;
   const offset = offsetIn(text(meta['exchangeTimezoneName']), number(meta['gmtoffset']) ?? 0);
   const bars = readBars(result, interval, step, offset);
+  const price = number(meta['regularMarketPrice']) ?? bars.close.at(-1);
+  // Some delisted stocks still have a name, but nothing else.
+  if (price === undefined) throw new ApiError('not_found', 'Yahoo has no prices for this symbol.');
   const decimals = shownDecimals(price, number(meta['priceHint']) ?? 2);
-  const time = number(meta['regularMarketTime']) ?? 0;
-  const marketTime = time + offset(time);
+  const time = number(meta['regularMarketTime']);
+  const marketTime = time === null ? (bars.time.at(-1) ?? 0) : time + offset(time);
   // Prices arrive with 32-bit float noise: 273.55 as 273.54998779296875.
   const round = (value: number) => Number(value.toFixed(decimals));
   const rounded = (value: number | null) => (value === null ? null : round(value));

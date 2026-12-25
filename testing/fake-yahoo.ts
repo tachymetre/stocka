@@ -283,6 +283,10 @@ function chart(instrument: Instrument, query: URLSearchParams): unknown {
   };
 }
 
+function withoutRows(meta: Record<string, unknown>): unknown {
+  return { chart: { result: [{ meta, indicators: { quote: [{}] } }], error: null } };
+}
+
 function round(value: number, decimals: number): number {
   return Number(value.toFixed(decimals));
 }
@@ -340,6 +344,8 @@ export function createFakeYahoo(): FakeYahoo {
     if (symbol === 'E500') json(response, 500, { error: 'internal' });
     else if (symbol === 'EHTML') response.writeHead(200, { 'content-type': 'text/html' }).end('<html>');
     else if (symbol === 'ESHAPE') json(response, 200, { chart: { result: [{}], error: null } });
+    // Delisted long ago: the name is still there, but no prices.
+    else if (symbol === 'GONE') json(response, 200, withoutRows({ symbol, longName: 'Gone Inc.' }));
     else if (symbol === 'E429') json(response, 429, 'Too Many Requests', { 'retry-after': '1' });
     else if (symbol === 'EHANG') return true;
     else if (symbol === 'ESTALL') response.writeHead(200).write('{"chart":{"result":[');
@@ -371,8 +377,15 @@ export function createFakeYahoo(): FakeYahoo {
     } else if (resource === 'chart') {
       if (misbehave(symbol, response)) return;
       if (!instrument) return notFound(response);
-      if (!instrument.intraday && url.searchParams.get('interval') !== '1d') {
+      const interval = url.searchParams.get('interval');
+      if (!instrument.intraday && interval === '1m') {
         json(response, 422, { chart: { result: null, error: { code: 'Unprocessable Entity', description: '1m data not available' } } });
+        return;
+      }
+      if (!instrument.intraday && interval !== '1d') {
+        // The other way to say the same.
+        const { symbol, name, to } = instrument;
+        json(response, 200, withoutRows({ symbol, longName: name, regularMarketPrice: to, dataGranularity: interval }));
         return;
       }
       const body = chart(instrument, url.searchParams);

@@ -33,9 +33,14 @@ export class Market {
   }
 
   chart(symbol: string, dataset: Dataset): Promise<Answer> {
-    return this.#cache.get(`chart:${dataset}:${symbol}`, POLICY.chart, async () =>
-      Payload.json(normalizeChart(await this.#yahoo.chart(symbol, dataset))),
-    );
+    return this.#cache.get(`chart:${dataset}:${symbol}`, POLICY.chart, async () => {
+      const chart = normalizeChart(await this.#yahoo.chart(symbol, dataset));
+      // The headline comes from the year, so that one is useful even without a single bar.
+      if (chart.bars.t.length === 0 && dataset !== '1y') {
+        throw new ApiError('not_found', 'Yahoo has no prices for this time frame.');
+      }
+      return Payload.json(chart);
+    });
   }
 
   details(symbol: string): Promise<Answer> {
