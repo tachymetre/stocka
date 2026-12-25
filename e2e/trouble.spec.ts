@@ -204,11 +204,13 @@ test.describe('when the connection is the problem', () => {
 test.describe('when things happen in the wrong order', () => {
   test('the last lookup wins, even if an earlier one answers later', async ({ page, stocka }) => {
     await stocka.open();
-    const late = page.waitForResponse('**/api/chart/SLOW?range=1y');
-    await stocka.lookUp('SLOW');
+    const release = await stocka.hold('**/api/chart/MSFT?*');
+    const late = page.waitForResponse('**/api/chart/MSFT?range=1y');
+    await stocka.lookUp('MSFT');
     await expect(page.locator('app-quote-page')).toHaveAttribute('aria-busy', 'true');
     await stocka.lookUp('AAPL');
     await stocka.expectQuote('Apple Inc.', '273.55');
+    release();
     await (await late).finished();
     await stocka.expectQuote('Apple Inc.', '273.55');
     await expect(page).toHaveURL('/?symbol=AAPL');
@@ -218,12 +220,7 @@ test.describe('when things happen in the wrong order', () => {
   test('the stock before stays until the next one is complete', async ({ page, stocka }) => {
     await stocka.open('/?symbol=AAPL');
     await stocka.expectQuote('Apple Inc.', '273.55');
-    let release = () => {};
-    const released = new Promise<void>((resolve) => (release = resolve));
-    await page.route('**/api/chart/BRK-B?*', async (route) => {
-      await released;
-      await route.continue();
-    });
+    const release = await stocka.hold('**/api/chart/BRK-B?*');
     await stocka.lookUp('BRK-B');
     await expect(page.locator('app-quote-page')).toHaveAttribute('aria-busy', 'true');
     await expect(stocka.heading).toHaveText('Apple Inc.');
