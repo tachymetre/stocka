@@ -131,6 +131,26 @@ export class Stocka {
     }, color);
   }
 
+  /**
+   * How far below the top of the chart a line is, in pixels. The places are fractions of the width.
+   */
+  async lineAt(color: string, ...places: number[]): Promise<number[]> {
+    return this.chart.locator('canvas').first().evaluate((element, [wanted, places]) => {
+      const canvas = element as HTMLCanvasElement;
+      const surface = new OffscreenCanvas(canvas.width, canvas.height);
+      const copy = surface.getContext('2d', { willReadFrequently: true })!;
+      copy.drawImage(canvas, 0, 0);
+      const rgb = [1, 3, 5].map((at) => Number.parseInt(wanted.slice(at, at + 2), 16));
+      return places.map((place) => {
+        const { data } = copy.getImageData(Math.round(canvas.width * place), 0, 1, canvas.height);
+        // A thin line has soft edges, so this looks for the pixel that is closest to its colour.
+        const distance = (y: number) => rgb.reduce((sum, value, i) => sum + Math.abs(data[4 * y + i] - value), 0);
+        const rows = Array.from({ length: canvas.height }, (_, y) => y);
+        return rows.reduce((best, y) => (distance(y) < distance(best) ? y : best), 0);
+      });
+    }, [color, places] as const);
+  }
+
   /** Changes whenever the picture does. */
   async fingerprint(): Promise<string> {
     return this.chart.locator('canvas').first().evaluate(async (element) => {

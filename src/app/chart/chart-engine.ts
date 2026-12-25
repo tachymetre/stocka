@@ -57,6 +57,7 @@ export class ChartEngine implements GestureTarget {
   #data: ChartData | null = null;
   #axis: TimeAxis | null = null;
   #style: ChartStyle = 'line';
+  #isLog = false;
   #view: Viewport = { from: 0, to: 0 };
   /** Where a reset returns to. */
   #home: Viewport = this.#view;
@@ -142,6 +143,13 @@ export class ChartEngine implements GestureTarget {
     if (style === this.#style) return;
     this.#style = style;
     this.#refreshPlot();
+  }
+
+  /** On a logarithmic scale, the same height is always the same change in percent. */
+  setLog(isLog: boolean): void {
+    if (isLog === this.#isLog) return;
+    this.#isLog = isLog;
+    this.#drawAll();
   }
 
   zoomIn(): void {
@@ -282,7 +290,7 @@ export class ChartEngine implements GestureTarget {
 
   #drawAll(): void {
     if (!this.#data) return;
-    this.#navigator.draw(this.#data, this.#theme, this.#ratio);
+    this.#navigator.draw(this.#data, this.#isLog, this.#theme, this.#ratio);
     this.#drawPlot();
     this.#drawOverlay();
   }
@@ -297,6 +305,7 @@ export class ChartEngine implements GestureTarget {
       data: this.#data,
       view: this.#view,
       style: this.#style,
+      isLog: this.#isLog,
       theme: this.#theme,
       ratio: this.#ratio,
       width,
