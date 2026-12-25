@@ -180,7 +180,9 @@ times to those of the exchange, and turns every failure into a message that make
   of data, and lets sessions expire.
 
 `npm run e2e` runs about 130 tests in about a minute, against the production build in a real
-browser. The first time, get that browser with `npx playwright install chromium`.
+browser. The first time, get that browser with `npx playwright install chromium`. The main flows were
+also compared in Firefox 162 and WebKitGTK 2.52, which shares its engine with Safari: every value on
+the page was the same.
 
 | File                                                     | What it covers                                                                    |
 | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
