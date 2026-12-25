@@ -21,8 +21,8 @@ test('the start page is two requests, and one for its prices, in less than 72 kB
       .filter(({ entryType }) => entryType === 'navigation' || entryType === 'resource')
       .map(({ name, transferSize }) => ({ name: new URL(name).pathname, transferSize })),
   );
-  const script = expect.stringMatching(/^\/main-\w+\.js$/);
-  expect(files.map(({ name }) => name)).toEqual(['/', script, '/api/overview']);
+  const names = files.map(({ name }) => name.replace(/-\w+\.js$/, '.js'));
+  expect(names.sort()).toEqual(['/', '/api/overview', '/main.js']);
   expect(files.reduce((sum, { transferSize }) => sum + transferSize, 0)).toBeLessThan(72_000);
 });
 
@@ -48,6 +48,23 @@ test('prices are on their way before the application has loaded', async ({ page,
   const states = await page.evaluate(() => (window as unknown as { states: string[] }).states);
   expect(states, 'the first picture has the prices').toEqual(['false']);
 });
+
+for (const [name, ...watched] of [['the examples'], ['somebody’s own list', 'BRK-B', 'AAPL']]) {
+  test(`the prices of ${name} are on their way before the application has loaded`, async ({ page, stocka }) => {
+    if (watched.length > 0) await stocka.saveWatchlist(...watched);
+    const release = await stocka.hold('**/main-*.js');
+    let requests = 0;
+    page.on('request', (request) => (requests += Number(request.url().includes('/api/overview'))));
+    const answer = page.waitForResponse('**/api/overview?*');
+    await page.goto('/', { waitUntil: 'commit' });
+    // If the application had to ask for them, this would wait forever.
+    await answer;
+    release();
+    await expect(stocka.line('AAPL').locator('.price')).toHaveText(/273\.55/);
+    await page.waitForLoadState('networkidle');
+    expect(requests, 'requests for the same list').toBe(1);
+  });
+}
 
 for (const [name, path, ...watched] of [
   ['start page', '/'],

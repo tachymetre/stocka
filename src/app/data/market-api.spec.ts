@@ -193,5 +193,28 @@ describe('MarketApi', () => {
       window.earlyChart = { url: YEAR, answer: send(YEAR) };
       expect((await errorOf(api.chart('AAPL', '1y'))).code).toBe('not_found');
     });
+
+    describe('for a list', () => {
+      const LIST = '/api/overview?symbols=AAPL%2C%5EGSPC';
+      const ask = async (symbols: readonly string[]) => {
+        const lines: string[] = [];
+        await api.overviews(symbols, ({ symbol }) => lines.push(symbol));
+        return lines;
+      };
+
+      it('uses its answer, but only once', async () => {
+        window.earlyList = { url: LIST, answer: fetch(LIST) };
+        expect(await ask(['AAPL', '^GSPC'])).toEqual(['AAPL', '^GSPC']);
+        expect(server.countOf(LIST)).toBe(1);
+        expect(await ask(['AAPL', '^GSPC'])).toEqual(['AAPL', '^GSPC']);
+        expect(server.countOf(LIST)).toBe(2);
+      });
+
+      it('forgets the answer for a different list', async () => {
+        window.earlyList = { url: LIST, answer: fetch(LIST) };
+        expect(await ask(['MSFT'])).toEqual(['MSFT']);
+        expect(window.earlyList).toBeUndefined();
+      });
+    });
   });
 });
