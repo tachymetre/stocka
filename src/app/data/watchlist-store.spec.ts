@@ -24,7 +24,10 @@ function open(): WatchlistStore {
 const symbolsOf = (store: WatchlistStore) => store.stocks().map(({ symbol }) => symbol);
 const examples = EXAMPLES.map(({ symbol }) => symbol);
 /** Every list that was asked for. */
-const asked = () => server.requests.map((url) => new URL(url, 'http://localhost').searchParams.get('symbols')!.split(','));
+const asked = () =>
+  server.requests.map((url) =>
+    new URL(url, 'http://localhost').searchParams.get('symbols')!.split(','),
+  );
 
 /** Only the clock on the wall moves on, as after a computer has slept. */
 function pass(seconds: number): void {
@@ -102,7 +105,11 @@ describe('the list', () => {
       null,
       7,
       { ...NVIDIA, name: 'Again' },
-      ...Array.from({ length: 40 }, (_, i) => ({ symbol: `S${i}`, name: `Stock ${i}`, extra: true })),
+      ...Array.from({ length: 40 }, (_, i) => ({
+        symbol: `S${i}`,
+        name: `Stock ${i}`,
+        extra: true,
+      })),
     ];
     localStorage.setItem(KEY, JSON.stringify(saved));
     const stocks = open().stocks();
@@ -148,14 +155,17 @@ describe('the prices', () => {
 
   it('appear one after the other, in whatever pieces they arrive', async () => {
     let stream!: ReadableStreamDefaultController<Uint8Array>;
-    server.useOverviews(() => new Response(new ReadableStream({ start: (controller) => void (stream = controller) })));
+    server.useOverviews(
+      () => new Response(new ReadableStream({ start: (controller) => void (stream = controller) })),
+    );
     const store = open();
     const isDone = store.load();
     const send = async (text: string) => {
       stream.enqueue(new TextEncoder().encode(text));
       await settle();
     };
-    const line = (symbol: string) => `${JSON.stringify(sampleOverview({ symbol, currency: '€' }))}\n`;
+    const line = (symbol: string) =>
+      `${JSON.stringify(sampleOverview({ symbol, currency: '€' }))}\n`;
     const known = () => [...store.overviews().keys()];
 
     await send(line('MSFT'));
@@ -195,7 +205,9 @@ describe('the prices', () => {
 
   it('are not given up when an earlier request ends', async () => {
     const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
-    server.useOverviews(() => new Response(new ReadableStream({ start: (stream) => void streams.push(stream) })));
+    server.useOverviews(
+      () => new Response(new ReadableStream({ start: (stream) => void streams.push(stream) })),
+    );
     const store = open();
     const send = async (stream: number, line: object) => {
       streams[stream].enqueue(new TextEncoder().encode(`${JSON.stringify(line)}\n`));
@@ -223,7 +235,13 @@ describe('the prices', () => {
     ['cannot be reached', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['answers with something else', () => new Response('<html>', { status: 502 })],
     ['sends nonsense', () => new Response('<html>\n')],
-    ['breaks off', () => new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError('network error')) }))],
+    [
+      'breaks off',
+      () =>
+        new Response(
+          new ReadableStream({ start: (stream) => stream.error(new TypeError('network error')) }),
+        ),
+    ],
   ])('stay as they were when the server %s', async (_, answer) => {
     const store = open();
     await store.load();

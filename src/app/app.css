@@ -287,7 +287,10 @@ app-watchlist > button {
 .watchlist > p,
 .watchlist a {
   display: grid;
-  grid-template: 'symbol name trend price change' / 6rem minmax(0, 1fr) 120px 9.5rem 5.5rem;
+  /* Very long prices take the room they need from the name. */
+  grid-template:
+    'symbol name trend price change' / 6rem minmax(0, 1fr) 120px minmax(9.5rem, max-content)
+    minmax(5.5rem, max-content);
   align-items: center;
   gap: 0 12px;
 }
@@ -349,14 +352,18 @@ app-watchlist > button {
   vector-effect: non-scaling-stroke;
 }
 
+.watchlist .price,
+.watchlist .change {
+  text-align: right;
+  white-space: nowrap;
+}
+
 .watchlist .price {
   grid-area: price;
-  text-align: right;
 }
 
 .watchlist .change {
   grid-area: change;
-  text-align: right;
 }
 
 .watchlist button {
@@ -378,7 +385,7 @@ app-watchlist > button {
 
 @media (max-width: 640px) {
   .watchlist > p {
-    grid-template: 'symbol trend change' / minmax(0, 1fr) 72px 7.5rem;
+    grid-template: 'symbol trend change' / minmax(0, 1fr) 72px minmax(7.5rem, max-content);
   }
 
   .watchlist > p .price {
@@ -386,7 +393,9 @@ app-watchlist > button {
   }
 
   .watchlist a {
-    grid-template: 'symbol trend price' 'name trend change' / minmax(0, 1fr) 72px 7.5rem;
+    grid-template:
+      'symbol trend price'
+      'name trend change' / minmax(0, 1fr) 72px minmax(7.5rem, max-content);
     align-content: center;
     min-height: 60px;
   }
@@ -396,7 +405,7 @@ app-watchlist > button {
 @media (max-width: 350px) {
   .watchlist > p,
   .watchlist a {
-    grid-template-columns: minmax(0, 1fr) 0 7.5rem;
+    grid-template-columns: minmax(0, 1fr) 0 minmax(7.5rem, max-content);
     column-gap: 4px;
   }
 

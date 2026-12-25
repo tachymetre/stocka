@@ -55,14 +55,20 @@ for (const width of [320, 360, 412]) {
 for (const width of [320, 412]) {
   test(`a watchlist with long names and prices fits into ${width} pixels`, async ({ page, stocka }) => {
     await page.setViewportSize({ width, height: 800 });
-    await stocka.saveWatchlist('NIFTY_FIN_SERVICE.NS', 'BTC-USD', '7203.T', 'EURUSD=X');
+    await stocka.saveWatchlist('NIFTY_FIN_SERVICE.NS', 'BTC-USD', 'BRK-A', '7203.T', 'EURUSD=X');
     await stocka.open();
     await expect(stocka.line('BTC-USD').locator('.price')).toHaveText(/88,012\.40/);
+    await expect(stocka.line('BRK-A').locator('.price')).toHaveText(/753,450\.00/);
     expect(await overflow(page)).toBe(0);
     for (const line of await stocka.watched.all()) {
-      const [price, button] = [line.locator('.price'), line.getByRole('button')];
-      const { x, width } = (await price.boundingBox())!;
-      expect(x + width).toBeLessThanOrEqual((await button.boundingBox())!.x);
+      expect((await line.boundingBox())!.height).toBeLessThan(62);
+      const [symbol, price, button] = await Promise.all(
+        [line.locator('strong'), line.locator('.price'), line.getByRole('button')].map(
+          async (part) => (await part.boundingBox())!,
+        ),
+      );
+      expect(symbol.x + symbol.width).toBeLessThanOrEqual(price.x);
+      expect(price.x + price.width).toBeLessThanOrEqual(button.x);
     }
     await stocka.line('7203.T').tap();
     await stocka.expectQuote('Toyota Motor Corporation', '3,321.00');
