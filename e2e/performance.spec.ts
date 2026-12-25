@@ -13,6 +13,28 @@ function lookupTimes(page: Page): Promise<number[]> {
   return page.evaluate(() => performance.getEntriesByName('lookup').map(({ duration }) => duration));
 }
 
+/** The sum of everything that has moved without anybody's doing, as browsers calculate it. */
+function layoutShifts(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        new PerformanceObserver((list) => {
+          const shifts = list.getEntries() as (PerformanceEntry & { readonly value: number })[];
+          resolve(shifts.reduce((sum, { value }) => sum + value, 0));
+        }).observe({ type: 'layout-shift', buffered: true });
+        // Without any shift there is no callback at all.
+        setTimeout(() => resolve(0), 200);
+      }),
+  );
+}
+
+/** Waits until everything that has changed so far is on the screen. */
+function nextPaint(page: Page): Promise<void> {
+  return page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+}
+
 test('the start page is two requests, and one for its prices, in less than 72 kB', async ({ page, stocka }) => {
   await stocka.open();
   await page.waitForLoadState('networkidle');
@@ -80,17 +102,28 @@ for (const [name, path, ...watched] of [
       if (watched.length > 0) await stocka.saveWatchlist(...watched);
       await stocka.open(path);
       await page.waitForLoadState('networkidle');
-      const shifts = await page.evaluate(
-        () =>
-          new Promise<number>((resolve) => {
-            new PerformanceObserver((list) =>
-              resolve(list.getEntries().reduce((sum, entry) => sum + (entry as unknown as { value: number }).value, 0)),
-            ).observe({ type: 'layout-shift', buffered: true });
-            // Without any shift there is no callback at all.
-            setTimeout(() => resolve(0), 200);
-          }),
-      );
-      expect(shifts).toBeLessThan(0.001);
+      expect(await layoutShifts(page)).toBe(0);
+    });
+  }
+}
+
+for (const [name, path] of [
+  ['the examples', '/'],
+  ['a stock with a long name', '/?symbol=MSFT'],
+  ['four stocks', '/?symbol=MSFT&compare=AAPL+GOOG+SPY'],
+  ['an unknown symbol', '/?symbol=ZZZZ'],
+] as const) {
+  for (const [width, height] of [[1280, 800], [768, 1024], [390, 844]] as const) {
+    test(`nothing jumps when slow answers arrive: ${name}, ${width} px`, async ({ page, stocka }) => {
+      await page.setViewportSize({ width, height });
+      const release = await stocka.hold('**/api/**');
+      await stocka.open(path);
+      // Until now, the page had to do without any prices.
+      await nextPaint(page);
+      release();
+      await page.waitForLoadState('networkidle');
+      await nextPaint(page);
+      expect(await layoutShifts(page)).toBe(0);
     });
   }
 }

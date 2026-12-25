@@ -9,16 +9,17 @@ import { changeArrow, formatDateTime, formatPercent, formatPrice } from '../shar
   template: `
     <div class="title">
       <h1>{{ quote()?.name ?? symbol() }}</h1>
+      <p class="muted">{{ origin() }}</p>
       <button
         type="button"
+        [style.visibility]="quote() ? null : 'hidden'"
         [attr.aria-pressed]="isWatched()"
-        [disabled]="!quote() || hasNoRoom()"
+        [disabled]="hasNoRoom()"
         [title]="hasNoRoom() ? 'The watchlist is full' : 'Show this on the start page'"
         (click)="toggle()"
       >
         <span aria-hidden="true">{{ isWatched() ? '★' : '☆' }}</span> Watch
       </button>
-      <p class="muted">{{ origin() }}</p>
     </div>
     <div class="price">
       @if (quote(); as quote) {
