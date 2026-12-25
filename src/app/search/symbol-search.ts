@@ -1,4 +1,12 @@
-import { Component, booleanAttribute, computed, inject, input, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  booleanAttribute,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { normalizeSymbol } from '../../../shared/api';
 import type { SearchMatch } from '../../../shared/api';
 import { MAX_COMPARED } from '../data/comparison';
@@ -110,6 +118,10 @@ export class SymbolSearch {
       .slice(0, MAX_MATCHES);
   });
   protected readonly isOpen = computed(() => !this.isDismissed() && this.matches().length > 0);
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.#timer));
+  }
 
   protected type(text: string): void {
     this.#text.set(text);

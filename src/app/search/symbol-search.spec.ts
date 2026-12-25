@@ -240,6 +240,16 @@ describe('SymbolSearch', () => {
       expect(server.countOf('/api/search?q=app')).toBe(1);
     });
 
+    it('are not asked for any more when the search box has gone', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      type('app');
+      page.destroy();
+      vi.advanceTimersByTime(200);
+      vi.useRealTimers();
+      await settle();
+      expect(server.requests).toEqual([]);
+    });
+
     it('ignore an answer that arrives too late', async () => {
       const release = server.hold('/api/search?q=app');
       await search('app');
