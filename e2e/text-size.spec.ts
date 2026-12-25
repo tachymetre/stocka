@@ -14,7 +14,14 @@ function problemsOf(page: Page, part = 'body'): Promise<string[]> {
   return page.evaluate(
     ([part, smallest]) => {
       const problems = new Set<string>();
-      const pieces: { node: Node; text: string; left: number; top: number; right: number; bottom: number }[] = [];
+      const pieces: {
+        node: Node;
+        text: string;
+        left: number;
+        top: number;
+        right: number;
+        bottom: number;
+      }[] = [];
       const texts = document.createTreeWalker(document.querySelector(part)!, NodeFilter.SHOW_TEXT);
       while (texts.nextNode()) {
         const node = texts.currentNode;
@@ -22,7 +29,8 @@ function problemsOf(page: Page, part = 'body'): Promise<string[]> {
         const text = node.textContent!.trim();
         const isShown = element.checkVisibility({ visibilityProperty: true });
         if (!text || !isShown || element.closest('.sr-only')) continue;
-        if (Number.parseFloat(getComputedStyle(element).fontSize) < smallest) problems.add(`“${text}” is too small`);
+        if (Number.parseFloat(getComputedStyle(element).fontSize) < smallest)
+          problems.add(`“${text}” is too small`);
 
         const button = element.closest('button')?.getBoundingClientRect();
         const range = document.createRange();
@@ -34,7 +42,8 @@ function problemsOf(page: Page, part = 'body'): Promise<string[]> {
             if (overflowX === 'visible') continue;
             const box = parent.getBoundingClientRect();
             // Long names may end with three dots, and tables may scroll, but nothing else is cut.
-            const isFine = overflowX === 'auto' || (textOverflow === 'ellipsis' && parent.tagName !== 'STRONG');
+            const isFine =
+              overflowX === 'auto' || (textOverflow === 'ellipsis' && parent.tagName !== 'STRONG');
             const isCut = piece.right > box.right + 1 || piece.bottom > box.bottom + 1;
             if (isCut && !isFine) problems.add(`“${text}” is cut off`);
             piece.left = Math.max(piece.left, box.left);
@@ -43,7 +52,13 @@ function problemsOf(page: Page, part = 'body'): Promise<string[]> {
             piece.bottom = Math.min(piece.bottom, box.bottom);
           }
           if (piece.left < piece.right && piece.top < piece.bottom) pieces.push(piece);
-          if (button && (left < button.left || right > button.right || top < button.top || bottom > button.bottom)) {
+          if (
+            button &&
+            (left < button.left ||
+              right > button.right ||
+              top < button.top ||
+              bottom > button.bottom)
+          ) {
             problems.add(`“${text}” sticks out of its button`);
           }
         }
@@ -52,10 +67,12 @@ function problemsOf(page: Page, part = 'body'): Promise<string[]> {
         for (const b of pieces.slice(i + 1)) {
           const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
           const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-          if (a.node !== b.node && width > 1 && height > 4) problems.add(`“${a.text}” and “${b.text}” overlap`);
+          if (a.node !== b.node && width > 1 && height > 4)
+            problems.add(`“${a.text}” and “${b.text}” overlap`);
         }
       });
-      if (document.documentElement.scrollWidth > innerWidth) problems.add('the page scrolls sideways');
+      if (document.documentElement.scrollWidth > innerWidth)
+        problems.add('the page scrolls sideways');
       return [...problems];
     },
     [part, SMALLEST * SCALE] as const,
@@ -114,31 +131,41 @@ test('the table is still in step with its scroll bar', async ({ page, stocka }) 
   expect(height).toBe(32 * SCALE);
   await stocka.history.scrollIntoViewIfNeeded();
 
-  const scrollTo = (top: number) => stocka.history.evaluate((element, top) => element.scrollTo(0, top), top);
+  const scrollTo = (top: number) =>
+    stocka.history.evaluate((element, top) => element.scrollTo(0, top), top);
   await scrollTo(5_000 * height);
   await expect(row(5_001).getByRole('rowheader')).toBeInViewport({ ratio: 1 });
   const header = (await stocka.history.getByRole('columnheader').first().boundingBox())!;
   expect((await row(5_001).boundingBox())!.y).toBeCloseTo(header.y + header.height, 0);
   await scrollTo(Number.MAX_SAFE_INTEGER);
-  await expect(stocka.history.getByRole('rowheader', { name: 'Dec 12, 1980' })).toBeInViewport({ ratio: 1 });
+  await expect(stocka.history.getByRole('rowheader', { name: 'Dec 12, 1980' })).toBeInViewport({
+    ratio: 1,
+  });
 });
 
 test('the chart has larger labels, and leaves them more room', async ({ page, stocka }) => {
   await stocka.open('/?symbol=AAPL');
   await stocka.expectQuote('Apple Inc.', '273.55');
   // The latest price has a background in the colour of the line, right at the edge.
-  const height = await stocka.chart.locator('canvas').first().evaluate((element) => {
-    const canvas = element as HTMLCanvasElement;
-    const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')!;
-    copy.drawImage(canvas, 0, 0);
-    const { data } = copy.getImageData(canvas.width - 4, 0, 1, canvas.height);
-    let count = 0;
-    for (let i = 0; i < data.length; i += 4) if (data[i] === 0x23 && data[i + 1] === 0x70 && data[i + 2] === 0xcd) count++;
-    return count;
-  });
+  const height = await stocka.chart
+    .locator('canvas')
+    .first()
+    .evaluate((element) => {
+      const canvas = element as HTMLCanvasElement;
+      const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')!;
+      copy.drawImage(canvas, 0, 0);
+      const { data } = copy.getImageData(canvas.width - 4, 0, 1, canvas.height);
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4)
+        if (data[i] === 0x23 && data[i + 1] === 0x70 && data[i + 2] === 0xcd) count++;
+      return count;
+    });
   // Its edges can be between two pixels.
   expect(Math.abs(height - 18 * SCALE)).toBeLessThanOrEqual(1);
-  const [button, chart] = await Promise.all([stocka.button('Log scale').boundingBox(), stocka.chart.boundingBox()]);
+  const [button, chart] = await Promise.all([
+    stocka.button('Log scale').boundingBox(),
+    stocka.chart.boundingBox(),
+  ]);
   // The dates are below the prices, and the button is next to them.
   expect(button!.height).toBeLessThanOrEqual(26 * SCALE);
   expect(button!.y + button!.height).toBeLessThanOrEqual(chart!.y + chart!.height);

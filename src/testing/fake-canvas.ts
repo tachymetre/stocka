@@ -68,8 +68,9 @@ export class FakeContext {
   fillText(text: string, x: number, y: number): void {
     this.#add('text', this.fillStyle, { text, x, y });
   }
+  /** Every letter is a bit wider than half of its size. */
   measureText(text: string): { width: number } {
-    return { width: text.length * 6 };
+    return { width: (text.length * parseFloat(this.font) * 6) / 11 };
   }
   fill(path?: FakePath2D | string): void {
     this.#add('fill', this.fillStyle, { steps: this.#stepsOf(path) });
