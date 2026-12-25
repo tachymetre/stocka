@@ -1,5 +1,7 @@
 import { test as base, expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import type { ChartResponse } from '../shared/api';
+import { createBars, encodeBars } from '../shared/bars';
 
 export { expect };
 
@@ -44,6 +46,20 @@ export class Stocka {
       await route.continue().catch(() => {});
     });
     return release;
+  }
+
+  /** Gives a stock other closing prices, one for each day until December 23. */
+  async rewriteHistory(symbol: string, closes: readonly number[]): Promise<void> {
+    const bars = createBars(closes.length);
+    closes.forEach((close, i) => {
+      bars.time[i] = Date.UTC(2026, 11, 24 - closes.length + i) / 1000;
+      bars.open[i] = bars.high[i] = bars.low[i] = bars.close[i] = close;
+    });
+    await this.page.route(`**/api/chart/${symbol}?*`, async (route) => {
+      const response = await route.fetch();
+      const { quote } = (await response.json()) as ChartResponse;
+      await route.fulfill({ response, json: { quote, bars: encodeBars(bars, 86_400, 1e6) } });
+    });
   }
 
   async lookUp(text: string): Promise<void> {

@@ -109,6 +109,13 @@ describe('createScene', () => {
       }
     });
 
+    it('does not mistake the rounding errors of an average for a movement', () => {
+      // Fifty times 12.34, divided by 50. The labels of such a tiny range would never come to an end.
+      const { low, high } = sceneOf(() => ({ close: 12.34 }), { averages: [average(12.339999999999996)] });
+      expect(low).toBeCloseTo(12.34 * 0.99);
+      expect(high).toBeCloseTo(12.34 * 1.01);
+    });
+
     it('ignores an average that has not begun yet', () => {
       expect(sceneOf(rising, { averages: [average(NaN)] })).toMatchObject({ low: sceneOf(rising).low });
     });
@@ -187,6 +194,12 @@ describe('createScene', () => {
       const scene = sceneOf(rising, { compared: [comparedLine('MSFT', doubling)] }, { style: 'candles' });
       expect(scene.style).toBe('line');
       expect(scene.priceBottom).toBe(scene.volumeBottom);
+    });
+
+    it('gives stocks that never moved a scale around zero', () => {
+      const still = times.map(() => 0.7);
+      const { low, high } = sceneOf(() => ({ close: 10.1 }), { compared: [comparedLine('CASH', still)] });
+      expect([low, high].map((value) => Number(value.toFixed(6)))).toEqual([-1, 1]);
     });
 
     it('never leaves room for losing more than everything', () => {
