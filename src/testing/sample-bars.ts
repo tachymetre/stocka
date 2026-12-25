@@ -63,6 +63,8 @@ export function chartData(bars: Bars, options: Partial<ChartData> = {}): ChartDa
     reference: null,
     previousClose: null,
     compared: [],
+    averages: [],
+    strength: null,
     ...options,
   };
 }

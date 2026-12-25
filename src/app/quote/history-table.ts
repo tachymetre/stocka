@@ -144,21 +144,25 @@ export class HistoryTable {
   protected save(): void {
     const chart = this.excerpt()?.chart;
     if (!chart) return;
-    const { bars, intraday, compared } = chart.data;
+    const { bars, intraday, compared, averages, strength } = chart.data;
     const { first, end } = this.#range();
     const others = compared.flatMap(({ symbol, close }) => (close ? [{ symbol, close }] : []));
     const symbols = others.map(({ symbol }) => symbol);
+    const calculated = [...averages, ...(strength ? [{ symbol: 'RSI 14', close: strength }] : [])];
+    const more = [...others, ...calculated];
     const stamp = (index: number) => {
       const iso = new Date(bars.time[index] * 1000).toISOString();
       return intraday ? iso.slice(0, 16).replace('T', ' ') : iso.slice(0, 10);
     };
-    const rows: Cell[][] = [['date', 'open', 'high', 'low', 'close', 'volume', ...symbols]];
+    const names = more.map(({ symbol }) => symbol);
+    const rows: Cell[][] = [['date', 'open', 'high', 'low', 'close', 'volume', ...names]];
     for (let i = end - 1; i >= first; i--) {
-      const prices = others.map(({ close }) => (Number.isNaN(close[i]) ? null : close[i]));
-      rows.push([stamp(i), bars.open[i], bars.high[i], bars.low[i], bars.close[i], bars.volume[i], ...prices]);
+      // Eight decimals are enough for the cheapest coin, and leave out the noise of dividing.
+      const values = more.map(({ close }) => (Number.isNaN(close[i]) ? null : Number(close[i].toFixed(8))));
+      rows.push([stamp(i), bars.open[i], bars.high[i], bars.low[i], bars.close[i], bars.volume[i], ...values]);
     }
     const days = [stamp(first), stamp(end - 1)].map((text) => text.slice(0, 10));
-    const names = [chart.lookup.symbol, ...symbols].join('_');
-    download(`${names}_history_${days.join('_')}.csv`, toCsv(rows));
+    const stocks = [chart.lookup.symbol, ...symbols].join('_');
+    download(`${stocks}_history_${days.join('_')}.csv`, toCsv(rows));
   }
 }

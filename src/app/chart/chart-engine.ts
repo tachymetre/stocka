@@ -352,7 +352,7 @@ export class ChartEngine implements GestureTarget {
   }
 }
 
-function widestLabels({ symbol, bars, decimals, compared }: ChartData): string[] {
+function widestLabels({ symbol, bars, decimals, compared, averages }: ChartData): string[] {
   if (compared.length > 0) {
     return [WIDEST_PERCENT, symbol, ...compared.map((line) => line.symbol)];
   }
@@ -362,5 +362,6 @@ function widestLabels({ symbol, bars, decimals, compared }: ChartData): string[]
     if (bars.high[i] > price) price = bars.high[i];
     if (bars.volume[i] > volume) volume = bars.volume[i];
   }
-  return [formatPrice(price, decimals), formatCompact(volume)];
+  const names = averages.map((line) => line.symbol);
+  return [formatPrice(price, decimals), formatCompact(volume), ...names];
 }

@@ -15,6 +15,13 @@ export interface ComparedLine {
   readonly problem: string | null;
 }
 
+/** A line that was calculated from the prices, like a moving average. */
+export interface CalculatedLine {
+  readonly symbol: string;
+  readonly color: number;
+  readonly close: Float64Array;
+}
+
 /** One history, ready to draw. A new object means new data. */
 export interface ChartData {
   readonly symbol: string;
@@ -36,4 +43,8 @@ export interface ChartData {
   readonly previousClose: number | null;
   /** With any of these, the chart shows percentages instead of prices. */
   readonly compared: readonly ComparedLine[];
+  /** Drawn over the prices. */
+  readonly averages: readonly CalculatedLine[];
+  /** From 0 to 100, in a pane of its own. */
+  readonly strength: Float64Array | null;
 }

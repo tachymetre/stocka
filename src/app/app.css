@@ -23,6 +23,9 @@
   --on-line-1: #0b0b0b;
   --on-line-2: #0b0b0b;
   --on-line-3: #ffffff;
+  /* The long moving average, which also has to differ from candles. */
+  --line-4: #9887ef;
+  --on-line-4: #0b0b0b;
   /* Dark enough to read as text. */
   --up: #006c10;
   --down: #c62828;
@@ -42,6 +45,8 @@
     --volume: #666666;
     --up: #53c556;
     --down: #f28b82;
+    --line-4: #6a4ce2;
+    --on-line-4: #ffffff;
   }
 }
 
@@ -427,13 +432,46 @@ app-key-stats dd {
 .chart-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 24px;
+  gap: 8px 16px;
 }
 
 .buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+/* Below its button, or in the middle of the screen where a browser cannot do that yet. */
+#indicators {
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
+}
+
+@supports (position-area: bottom) {
+  #indicators {
+    margin: 4px 0;
+    position-area: bottom span-right;
+    position-try-fallbacks: flip-inline;
+  }
+}
+
+#indicators label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+#indicators input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
 }
 
 .chart-bar app-symbol-search {
@@ -444,13 +482,19 @@ app-key-stats dd {
 /* The crosshair needs more lines than the summary, and the chart below must not move for it. */
 .chart-readout {
   --lines: 1;
+  --more: 0;
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
   gap: 0 16px;
-  min-height: calc(var(--lines) * 21px + 16px);
+  min-height: calc((var(--lines) + var(--more)) * 21px + 16px);
   padding: 8px 0;
   font-size: 0.875rem;
+}
+
+/* For the indicators. */
+.chart-readout.more {
+  --more: 1;
 }
 
 @media (max-width: 960px) {
@@ -539,6 +583,11 @@ app-key-stats dd {
 .chart-plot {
   height: clamp(280px, 52vh, 460px);
   cursor: crosshair;
+}
+
+/* Room for the relative strength, so that the price keeps its own. */
+.chart-plot.taller {
+  height: calc(clamp(280px, 52vh, 460px) + 94px);
 }
 
 .chart-plot:active {
