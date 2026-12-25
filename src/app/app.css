@@ -1,0 +1,581 @@
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --ink: #191919;
+  --muted: #666666;
+  --border: #d4d4d4;
+  --grid: #e7e7e7;
+  --accent: #2370cd;
+  --on-accent: #ffffff;
+  --area: rgb(35 112 205 / 10%);
+  --volume: #a8a8a8;
+  /* Told apart by colour-blind readers too; falling candles are also filled. */
+  --candle-up: #00a888;
+  --candle-down: #d63031;
+  /* Dark enough to read as text. */
+  --up: #006c10;
+  --down: #c62828;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --muted: #9c9c9c;
+    --border: #474747;
+    --grid: #303030;
+    --accent: #5aa2f0;
+    --on-accent: #0b0b0b;
+    --area: rgb(90 162 240 / 12%);
+    --volume: #666666;
+    --up: #53c556;
+    --down: #f28b82;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+h1,
+h2,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+
+h1 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+h2 {
+  font-size: 1.125rem;
+}
+
+ul {
+  list-style: none;
+}
+
+button,
+input {
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+button {
+  padding: 0 12px;
+  cursor: pointer;
+}
+
+/* A touch screen would keep the look after the finger has gone. */
+@media (hover: hover) {
+  button:hover:enabled,
+  .examples a:hover {
+    border-color: var(--muted);
+  }
+}
+
+button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+button[aria-pressed='true'],
+button[type='submit'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+app-root > header,
+app-root > main,
+app-root > footer {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+app-root > header {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+/* Keeps the footer below the fold, where nobody sees it move. */
+main {
+  min-height: 100vh;
+}
+
+footer {
+  font-size: 0.875rem;
+}
+
+.brand {
+  color: var(--ink);
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.up {
+  color: var(--up);
+}
+
+.down {
+  color: var(--down);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Search */
+
+app-symbol-search {
+  flex: 1;
+  min-width: 0;
+  max-width: 520px;
+}
+
+app-symbol-search form {
+  position: relative;
+  display: flex;
+  gap: 8px;
+}
+
+app-symbol-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 12px;
+}
+
+app-symbol-search [role='listbox'] {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  right: 0;
+  left: 0;
+  margin-top: 4px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
+}
+
+app-symbol-search [role='option'] {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+app-symbol-search [role='option'] span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+app-symbol-search [role='option']:hover {
+  background: var(--grid);
+}
+
+app-symbol-search [role='option'][aria-selected='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+app-symbol-search [aria-selected='true'] .muted {
+  color: inherit;
+}
+
+/* Before the first lookup, and when one fails */
+
+app-welcome,
+app-lookup-error {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+  padding-top: 32px;
+}
+
+/* index.html sets this when it already knows that a quote will be shown. */
+[data-view='quote'] app-welcome {
+  display: none;
+}
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.examples a {
+  display: block;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+/* Quote */
+
+app-quote-page {
+  display: grid;
+  /* Lets the table scroll instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+
+/* Not wanted yet, but already laid out at its full width. */
+app-quote-page.ahead {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* Most lookups are done before this delay is over, and then nothing flickers. */
+app-quote-page[aria-busy='true'] > * {
+  opacity: 0.55;
+  transition: opacity 150ms 120ms;
+}
+
+app-headline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+/* Never narrower than a full price line, so nothing wraps when the prices arrive. */
+app-headline > div {
+  flex: 1 1 340px;
+}
+
+.price p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.price strong {
+  font-size: 1.75rem;
+  line-height: 1.25;
+}
+
+.price,
+.chart-readout,
+app-key-stats dd,
+.history {
+  font-variant-numeric: tabular-nums;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.section-head button {
+  margin-left: auto;
+}
+
+.notice {
+  margin-top: 12px;
+}
+
+.timing {
+  font-size: 0.875rem;
+}
+
+app-key-stats dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  column-gap: 32px;
+}
+
+app-key-stats dl > div {
+  display: flex;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--grid);
+}
+
+app-key-stats dt {
+  color: var(--muted);
+}
+
+app-key-stats dd {
+  flex: 1;
+  text-align: right;
+}
+
+/* Where the price is between the low and the high. Fits into the padding below the text. */
+.position {
+  position: relative;
+  display: block;
+  height: 4px;
+  max-width: 130px;
+  margin: 2px 0 -6px auto;
+  border-radius: 2px;
+  background: var(--grid);
+}
+
+.position::after {
+  position: absolute;
+  top: -2px;
+  left: calc(var(--at) * (100% - 8px));
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: '';
+}
+
+.history {
+  height: 416px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.history table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.history tr:not(.spacer) {
+  height: 32px;
+}
+
+.history th,
+.history td {
+  padding: 0 12px;
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.history th:first-child {
+  width: 10rem;
+  text-align: left;
+}
+
+.history thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+/* Chart */
+
+.chart-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* The crosshair needs more lines than the summary, and the chart below must not move for it. */
+.chart-readout {
+  --lines: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 0 16px;
+  min-height: calc(var(--lines) * 21px + 16px);
+  padding: 8px 0;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 960px) {
+  .chart-readout {
+    --lines: 2;
+  }
+}
+
+@media (max-width: 540px) {
+  .chart-readout {
+    --lines: 3;
+  }
+}
+
+@media (max-width: 400px) {
+  .chart-readout {
+    --lines: 4;
+  }
+}
+
+.chart-readout > div {
+  display: flex;
+  gap: 6px;
+}
+
+.chart-readout dt {
+  color: var(--muted);
+}
+
+.chart-area {
+  position: relative;
+}
+
+.chart-plot,
+.chart-strip {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+  /* Sideways swipes belong to the chart, all others scroll the page. */
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.chart-plot {
+  height: clamp(280px, 52vh, 460px);
+  cursor: crosshair;
+}
+
+.chart-plot:active {
+  cursor: grabbing;
+}
+
+.chart-plot canvas,
+.chart-strip canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.chart-strip {
+  height: 44px;
+  margin-top: 8px;
+}
+
+.chart-strip-shade {
+  position: absolute;
+  inset: 0;
+  background: var(--page);
+  opacity: 0.6;
+  transform: scaleX(0);
+  will-change: transform;
+}
+
+.chart-strip-shade.before {
+  transform-origin: left;
+}
+
+.chart-strip-shade.after {
+  transform-origin: right;
+}
+
+.chart-strip-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -2px;
+  width: 4px;
+  background: var(--accent);
+  will-change: transform;
+}
+
+.chart-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: 12px;
+  place-content: center;
+  justify-items: center;
+  padding: 16px;
+  background: var(--surface);
+  text-align: center;
+}
+
+.chart-help {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+@media (min-width: 740px) {
+  .price {
+    text-align: right;
+  }
+
+  .price p:first-child {
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 480px) {
+  /* All time frames in one row. */
+  .chart-bar .buttons:first-child {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    width: 100%;
+  }
+
+  .chart-bar .buttons:first-child button {
+    padding: 0;
+  }
+
+  /* Always on a line of its own, which is there before the text is. */
+  .section-head .muted {
+    order: 1;
+    width: 100%;
+    min-height: 24px;
+  }
+
+  app-root > header {
+    gap: 12px;
+  }
+}

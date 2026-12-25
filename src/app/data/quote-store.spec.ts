@@ -1,0 +1,413 @@
+import { TestBed } from '@angular/core/testing';
+import { FakeServer, chartUrl, sampleDetails, sampleQuote, settle } from '../../testing/fake-server';
+import { at, barsAt, weekdays } from '../../testing/sample-bars';
+import { QuoteStore } from './quote-store';
+
+const APPLE = sampleQuote();
+const MICROSOFT = sampleQuote({ symbol: 'MSFT', name: 'Microsoft Corporation', price: 486.2 });
+
+let server: FakeServer;
+let store: QuoteStore;
+
+beforeEach(() => {
+  history.replaceState(null, '', '/');
+  server = new FakeServer();
+  server.stock(APPLE);
+  server.stock(MICROSOFT);
+  store = TestBed.inject(QuoteStore);
+});
+
+function shownSymbols() {
+  return {
+    asked: store.lookup()?.symbol,
+    quote: store.quote()?.symbol,
+    chart: store.chart()?.lookup.symbol,
+  };
+}
+
+function firstDate(): string {
+  return new Date(store.chart()!.data.time[0] * 1000).toISOString().slice(0, 10);
+}
+
+/** Only the clock on the wall moves on, as after a computer has slept. */
+function pass(seconds: number): void {
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now + seconds * 1000);
+}
+
+describe('QuoteStore', () => {
+  describe('looking up a symbol', () => {
+    it('shows quote, chart and details', async () => {
+      store.lookUp(' aapl ');
+      expect(store.lookup()).toEqual({ symbol: 'AAPL', frame: '1y' });
+      expect(store.isLoading()).toBe(true);
+      expect(store.quote()).toBeNull();
+
+      await settle();
+      expect(store.isLoading()).toBe(false);
+      expect(store.quote()).toEqual(APPLE);
+      expect(store.details()).toEqual({ state: 'ready', value: sampleDetails() });
+      const { data, view } = store.chart()!;
+      expect(data.intraday).toBe(false);
+      expect(view.to).toBe(data.time.length);
+      expect(new Date(data.time[view.from] * 1000).toISOString()).toMatch(/^2025-12-23/);
+    });
+
+    it('also shows everything when the stock goes by a new symbol', async () => {
+      const meta = sampleQuote({ symbol: 'META', name: 'Meta Platforms, Inc.' });
+      server.stock(meta);
+      for (const range of ['1y', 'max'] as const) server.alias(chartUrl('FB', range), chartUrl('META', range));
+      server.alias('/api/details/FB', '/api/details/META');
+      const release = server.hold('/api/details/FB');
+      store.lookUp('FB');
+      await settle();
+      expect(store.quote()).toEqual(meta);
+      expect(store.details()).toEqual({ state: 'loading' });
+      release();
+      await settle();
+      expect(store.details()).toEqual({ state: 'ready', value: sampleDetails() });
+    });
+
+    it('does nothing for an empty text', () => {
+      store.lookUp('   ');
+      expect(store.lookup()).toBeNull();
+      expect(server.requests).toEqual([]);
+    });
+
+    it('draws the year first and adds the rest of the history behind it', async () => {
+      const release = server.hold(chartUrl('AAPL', 'max'));
+      store.lookUp('AAPL');
+      await settle();
+      const year = store.chart()!;
+      expect(firstDate()).toBe('2025-12-23');
+      expect(store.isLoading()).toBe(false);
+
+      release();
+      await settle();
+      expect(firstDate()).toBe('2016-01-04');
+      // The chart recognises by this that it only got longer, and stays where it is.
+      expect(store.chart()!.lookup).toBe(year.lookup);
+    });
+
+    it('is content with a year when the rest of the history fails', async () => {
+      server.fail(chartUrl('AAPL', 'max'));
+      store.lookUp('AAPL');
+      await settle();
+      expect(firstDate()).toBe('2025-12-23');
+      expect(store.chartError()).toBeNull();
+      expect(store.error()).toBeNull();
+    });
+
+    it('keeps the previous stock complete until the next one is', async () => {
+      store.lookUp('AAPL');
+      await settle();
+      const release = server.hold(chartUrl('MSFT', '1y'));
+      store.lookUp('MSFT');
+      await settle();
+      expect(shownSymbols()).toEqual({ asked: 'MSFT', quote: 'AAPL', chart: 'AAPL' });
+      expect(store.isLoading()).toBe(true);
+
+      release();
+      await settle();
+      expect(shownSymbols()).toEqual({ asked: 'MSFT', quote: 'MSFT', chart: 'MSFT' });
+    });
+
+    it('shows a stock from memory in the same task, before any answer', async () => {
+      store.lookUp('AAPL');
+      await settle();
+      store.lookUp('MSFT');
+      await settle();
+      store.lookUp('AAPL');
+      expect(shownSymbols()).toEqual({ asked: 'AAPL', quote: 'AAPL', chart: 'AAPL' });
+      expect(store.details().state).toBe('ready');
+      expect(firstDate()).toBe('2016-01-04');
+      expect(store.isLoading()).toBe(false);
+    });
+
+    it('replaces what came from memory when newer prices arrive', async () => {
+      store.lookUp('AAPL');
+      await settle();
+      server.stock({ ...APPLE, price: 280 });
+      pass(60);
+      store.lookUp('AAPL');
+      expect(store.quote()!.price).toBe(273.5);
+      await settle();
+      expect(store.quote()!.price).toBe(280);
+    });
+
+    it('does not touch the chart when nothing new arrived', async () => {
+      store.lookUp('AAPL');
+      await settle();
+      store.lookUp('AAPL');
+      const chart = store.chart();
+      await settle();
+      expect(store.chart()).toBe(chart);
+    });
+
+    it('measures the time until the chart is there', async () => {
+      performance.clearMeasures('lookup');
+      store.lookUp('AAPL');
+      expect(store.answeredIn()).toBeNull();
+      await settle();
+      // The browser's profiler shows the same number.
+      const [measure] = performance.getEntriesByName('lookup');
+      expect(measure.duration).toBeGreaterThan(0);
+      expect(store.answeredIn()).toBe(measure.duration);
+    });
+  });
+
+  describe('when answers overtake each other', () => {
+    it('shows the last stock asked for, whichever answer comes first', async () => {
+      const releaseApple = server.hold(chartUrl('AAPL', '1y'));
+      store.lookUp('AAPL');
+      store.lookUp('MSFT');
+      await settle();
+      expect(shownSymbols()).toEqual({ asked: 'MSFT', quote: 'MSFT', chart: 'MSFT' });
+
+      releaseApple();
+      await settle();
+      expect(shownSymbols()).toEqual({ asked: 'MSFT', quote: 'MSFT', chart: 'MSFT' });
+    });
+
+    it('does not show the error of a stock that nobody waits for any more', async () => {
+      server.fail(chartUrl('AAPL', '1y'));
+      const releaseApple = server.hold(chartUrl('AAPL', '1y'));
+      store.lookUp('AAPL');
+      store.lookUp('MSFT');
+      releaseApple();
+      await settle();
+      expect(store.error()).toBeNull();
+      expect(store.quote()!.symbol).toBe('MSFT');
+    });
+
+    it('does not put the details of one stock below the price of another', async () => {
+      const release = server.hold('/api/details/AAPL');
+      store.lookUp('AAPL');
+      await settle();
+      expect(store.details()).toEqual({ state: 'loading' });
+      server.fail('/api/details/MSFT');
+      store.lookUp('MSFT');
+      await settle();
+      release();
+      await settle();
+      expect(store.details()).toEqual({ state: 'failed' });
+    });
+  });
+
+  describe('changing the time frame', () => {
+    it('cuts daily views from the bars that are already there', async () => {
+      store.lookUp('AAPL');
+      await settle();
+      const requests = server.requests.length;
+      for (const frame of ['6m', 'ytd', '5y', 'max', '1y'] as const) {
+        store.changeFrame(frame);
+        expect(store.chart()!.lookup.frame).toBe(frame);
+        await settle();
+      }
+      expect(server.requests).toHaveLength(requests);
+    });
+
+    it('loads intraday bars and compares a day with the close before', async () => {
+      store.lookUp('AAPL');
+      await settle();
+      store.changeFrame('1d');
+      await settle();
+      const { data } = store.chart()!;
+      expect(data.intraday).toBe(true);
+      expect(data.reference).toBe(270);
+      expect(data.time[0]).toBe(at('2026-12-23 09:30'));
+      store.changeFrame('5d');
+      await settle();
+      expect(store.chart()!.data.reference).toBeNull();
+    });
+
+    it('compares the latest day with the same price as the headline', async () => {
+      const base = async () => {
+        await settle();
+        return store.chart()!.data.previousClose;
+      };
+      store.lookUp('AAPL');
+      expect(await base()).toBe(270);
+      store.changeFrame('max');
+      expect(await base()).toBe(270);
+      // The bars of a day are compared with each other.
+      store.changeFrame('1d');
+      expect(await base()).toBeNull();
+
+      // The day of the price is not there yet, so the last bar belongs to another one.
+      server.chart(sampleQuote({ symbol: 'LATE' }), '1y', barsAt(weekdays('2026-12-01', '2026-12-22')));
+      store.lookUp('LATE', '1y');
+      expect(await base()).toBeNull();
+    });
+
+    it('takes bars of whole days for what they are, because funds have no others', async () => {
+      server.chart(sampleQuote(), '5d', barsAt(weekdays('2026-12-17', '2026-12-23')));
+      store.lookUp('AAPL', '5d');
+      await settle();
+      expect(store.chart()!.data.intraday).toBe(false);
+    });
+
+    it('keeps the time frame for the next stock', async () => {
+      store.lookUp('AAPL', '5d');
+      await settle();
+      store.lookUp('MSFT');
+      expect(store.lookup()).toEqual({ symbol: 'MSFT', frame: '5d' });
+    });
+
+    it('fetches a time frame ahead of the click', async () => {
+      store.lookUp('AAPL');
+      await settle();
+      store.prefetchFrame('5d');
+      await settle();
+      store.changeFrame('5d');
+      expect(store.chart()!.lookup.frame).toBe('5d');
+      expect(server.countOf(chartUrl('AAPL', '5d'))).toBe(1);
+    });
+
+    it('explains a missing time frame without hiding the stock', async () => {
+      server.fail(chartUrl('AAPL', '1d'), 'not_found', 404);
+      store.lookUp('AAPL');
+      await settle();
+      store.changeFrame('1d');
+      await settle();
+      expect(store.chartError()!.code).toBe('not_found');
+      expect(store.error()).toBeNull();
+      expect(store.quote()).toEqual(APPLE);
+      expect(store.chart()).toBeNull();
+      expect(store.isLoading()).toBe(false);
+
+      store.changeFrame('1y');
+      expect(store.chartError()).toBeNull();
+      expect(store.chart()!.lookup.frame).toBe('1y');
+    });
+
+    it('also does that when the page was opened with it', async () => {
+      server.fail(chartUrl('AAPL', '1d'), 'not_found', 404);
+      history.replaceState(null, '', '/?symbol=AAPL&range=1d');
+      store.openLocation();
+      await settle();
+      expect(store.quote()).toEqual(APPLE);
+      expect(store.details().state).toBe('ready');
+      expect(store.chartError()!.code).toBe('not_found');
+    });
+  });
+
+  describe('when something fails', () => {
+    it('offers other symbols instead of an unknown one', async () => {
+      const apple = { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NasdaqGS', type: 'EQUITY' };
+      server.matches('apple', [apple]);
+      store.lookUp('AAPL');
+      await settle();
+      store.lookUp('APPLE');
+      await settle();
+      expect(store.error()!.code).toBe('not_found');
+      expect(store.alternatives()).toEqual([apple]);
+      expect(shownSymbols()).toEqual({ asked: 'APPLE', quote: undefined, chart: undefined });
+      expect(store.isLoading()).toBe(false);
+    });
+
+    it.each(['<script>', '../../etc', 'A B'])('does not even ask for %j', async (text) => {
+      store.lookUp(text);
+      expect(store.error()!.code).toBe('not_found');
+      await settle();
+      expect(server.requests.filter((url) => !url.startsWith('/api/search'))).toEqual([]);
+    });
+
+    it('does not search for alternatives when only the server has a problem', async () => {
+      server.fail(chartUrl('AAPL', '1y'));
+      store.lookUp('AAPL');
+      await settle();
+      expect(store.error()!.code).toBe('upstream');
+      expect(server.requests.some((url) => url.startsWith('/api/search'))).toBe(false);
+    });
+
+    it('recovers with a retry', async () => {
+      server.fail(chartUrl('AAPL', '1y'));
+      store.lookUp('AAPL');
+      await settle();
+      server.stock(APPLE);
+      store.retry();
+      expect(store.error()).toBeNull();
+      expect(store.isLoading()).toBe(true);
+      await settle();
+      expect(store.quote()).toEqual(APPLE);
+      expect(store.details().state).toBe('ready');
+    });
+
+    it('keeps older prices when a refresh fails', async () => {
+      store.lookUp('AAPL');
+      await settle();
+      for (const range of ['1y', 'max'] as const) server.fail(chartUrl('AAPL', range));
+      server.fail('/api/details/AAPL');
+      pass(60);
+      store.lookUp('AAPL');
+      await settle();
+      expect(store.error()).toBeNull();
+      expect(store.chartError()).toBeNull();
+      expect(shownSymbols()).toEqual({ asked: 'AAPL', quote: 'AAPL', chart: 'AAPL' });
+      expect(store.details().state).toBe('ready');
+    });
+
+    it('shows the stock without its details, and gets them later', async () => {
+      server.fail('/api/details/AAPL');
+      store.lookUp('AAPL');
+      await settle();
+      expect(store.quote()).toEqual(APPLE);
+      expect(store.details()).toEqual({ state: 'failed' });
+
+      server.stock(APPLE);
+      store.retryDetails();
+      expect(store.details()).toEqual({ state: 'loading' });
+      await settle();
+      expect(store.details()).toEqual({ state: 'ready', value: sampleDetails() });
+    });
+  });
+
+  describe('and the address bar', () => {
+    it('starts empty without a symbol', () => {
+      store.openLocation();
+      expect(store.lookup()).toBeNull();
+      expect(store.isLoading()).toBe(false);
+      expect(server.requests).toEqual([]);
+    });
+
+    it('opens a link to a stock and a time frame', async () => {
+      history.replaceState(null, '', '/?symbol=msft&range=5d');
+      store.openLocation();
+      await settle();
+      expect(store.chart()!.lookup).toEqual({ symbol: 'MSFT', frame: '5d' });
+    });
+
+    it('gets one entry in the history per stock, not per time frame', async () => {
+      const before = history.length;
+      store.lookUp('AAPL');
+      store.changeFrame('5d');
+      store.changeFrame('max');
+      expect(location.search).toBe('?symbol=AAPL&range=max');
+      store.lookUp('MSFT', '1y');
+      expect(location.search).toBe('?symbol=MSFT');
+      expect(history.length).toBe(before + 2);
+      await settle();
+    });
+
+    it('leads back to the start page', async () => {
+      store.lookUp('AAPL');
+      await settle();
+      history.replaceState(null, '', '/');
+      store.openLocation();
+      expect(shownSymbols()).toEqual({ asked: undefined, quote: undefined, chart: undefined });
+      expect(store.details()).toEqual({ state: 'loading' });
+    });
+  });
+
+  it('reserves room for the rest of a running day', async () => {
+    const start = Date.now() / 1000 - 3_600;
+    const quote = { ...APPLE, session: { start, end: start + 390 * 60 } };
+    server.chart(quote, '1y', barsAt(weekdays('2025-12-23', '2026-12-23')));
+    store.lookUp('AAPL', '1d');
+    await settle();
+    const { data, view } = store.chart()!;
+    expect(data.time.length).toBeGreaterThan(data.bars.time.length);
+    expect(view).toEqual({ from: 0, to: data.time.length });
+  });
+});

@@ -1,0 +1,112 @@
+import type { CDPSession, Page } from '@playwright/test';
+import { expect, test } from './stocka';
+
+type Finger = readonly [x: number, y: number];
+
+/** Moves fingers from one place to another, the way a touch screen reports it. */
+async function swipe(touch: CDPSession, from: readonly Finger[], to: readonly Finger[], steps = 10): Promise<void> {
+  const at = (progress: number) =>
+    from.map(([x, y], id) => ({
+      id,
+      x: x + (to[id][0] - x) * progress,
+      y: y + (to[id][1] - y) * progress,
+    }));
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+  for (let step = 1; step <= steps; step++) {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(step / steps) });
+  }
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+/** How far the page is wider than the screen. */
+function overflow(page: Page): Promise<number> {
+  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+}
+
+test('from a tap on an example to the chart', async ({ page, stocka }) => {
+  await stocka.open();
+  await page.getByRole('link', { name: 'AAPL Apple' }).tap();
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  await expect(stocka.chart).toBeInViewport({ ratio: 0.9 });
+});
+
+test('the keyboard makes room for the chart after a lookup', async ({ stocka }) => {
+  await stocka.open();
+  await stocka.field.tap();
+  await stocka.lookUp('msft');
+  await stocka.expectQuote('Microsoft Corporation', '486.21');
+  await expect(stocka.field).not.toBeFocused();
+});
+
+for (const width of [320, 360, 412]) {
+  test(`nothing sticks out at ${width} pixels`, async ({ page, stocka }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await stocka.open();
+    expect(await overflow(page)).toBe(0);
+    await stocka.lookUp('BTC-USD');
+    await stocka.expectQuote('Bitcoin USD', '88,012.40');
+    expect(await overflow(page)).toBe(0);
+    await stocka.button('Max').tap();
+    await expect(stocka.value('Range')).toHaveText('Sep 17, 2014 – Dec 23, 2026');
+    expect(await overflow(page)).toBe(0);
+  });
+}
+
+test('buttons are large enough for a finger', async ({ page, stocka }) => {
+  await stocka.open('/?symbol=AAPL');
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  for (const button of await page.getByRole('button').all()) {
+    const { width, height } = (await button.boundingBox())!;
+    expect.soft(Math.min(width, height), await button.innerText()).toBeGreaterThanOrEqual(24);
+  }
+});
+
+test.describe('gestures', () => {
+  let touch: CDPSession;
+
+  test.beforeEach(async ({ page, stocka }) => {
+    const history = page.waitForResponse('**/api/chart/AAPL?range=max');
+    await stocka.open('/?symbol=AAPL');
+    await stocka.expectQuote('Apple Inc.', '273.55');
+    await history;
+    touch = await page.context().newCDPSession(page);
+  });
+
+  test('spreading two fingers zooms in, pinching zooms out', async ({ page, stocka }) => {
+    const year = await stocka.range();
+    const { x, y } = await stocka.pointOnChart(0.45);
+    await swipe(touch, [[x - 30, y], [x + 30, y]], [[x - 90, y], [x + 90, y]]);
+    await expect.poll(async () => (await stocka.range()).days).toBeLessThan(year.days / 2);
+    const closer = await stocka.range();
+    expect(closer.from > year.from && closer.to < year.to).toBe(true);
+
+    await swipe(touch, [[x - 90, y], [x + 90, y]], [[x - 20, y], [x + 20, y]]);
+    await expect.poll(async () => (await stocka.range()).days).toBeGreaterThan(year.days);
+    // The browser itself must not zoom the page.
+    expect(await page.evaluate(() => visualViewport!.scale)).toBe(1);
+  });
+
+  test('swiping sideways moves the chart', async ({ page, stocka }) => {
+    const year = await stocka.range();
+    const { x, y } = await stocka.pointOnChart(0.25);
+    await swipe(touch, [[x, y]], [[x + 150, y]]);
+    await expect.poll(async () => (await stocka.range()).to < year.to).toBe(true);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+
+  test('swiping up scrolls the page', async ({ page, stocka }) => {
+    const year = await stocka.range();
+    const { x, y } = await stocka.pointOnChart(0.5, 0.7);
+    await swipe(touch, [[x, y]], [[x, y - 200]]);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(100);
+    // The chart neither moved nor thinks that someone is pointing at it.
+    await expect(stocka.value('Date')).toHaveCount(0);
+    expect(await stocka.range()).toEqual(year);
+  });
+
+  test('a tap reads the value under the finger', async ({ page, stocka }) => {
+    const { x, y } = await stocka.pointOnChart(0.5);
+    await page.touchscreen.tap(x, y);
+    await expect(stocka.value('Date')).toHaveText(/\w{3} \d+, 2026/);
+  });
+});

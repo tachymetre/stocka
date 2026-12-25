@@ -1,0 +1,211 @@
+import { COLORS, FakeContext, installFakeCanvas } from '../../testing/fake-canvas';
+import { at, barsAt, chartData, tradingMinutes, weekdays } from '../../testing/sample-bars';
+import type { ChartData } from './chart-data';
+import { drawCursor, drawHistory, drawPlot } from './painter';
+import type { Cursor } from './painter';
+import { createScene, xOf, yOf } from './scene';
+import type { Scene, SceneInput } from './scene';
+import { TimeAxis } from './time-axis';
+
+const WIDTH = 1_000;
+const AXIS = 60;
+
+beforeEach(installFakeCanvas);
+
+function sceneOf(data: ChartData, input: Partial<SceneInput> = {}): Scene {
+  return createScene({
+    data,
+    view: { from: 0, to: data.time.length },
+    style: 'line',
+    theme: COLORS,
+    ratio: 1,
+    width: WIDTH,
+    height: 400,
+    axisWidth: AXIS,
+    ...input,
+  });
+}
+
+function draw(data: ChartData, input: Partial<SceneInput> = {}) {
+  const scene = sceneOf(data, input);
+  const context = new FakeContext({ width: scene.width, height: scene.height });
+  drawPlot(context as unknown as CanvasRenderingContext2D, scene, new TimeAxis(data.time, data.intraday));
+  return { context, scene };
+}
+
+const year = chartData(barsAt(weekdays('2025-12-23', '2026-12-23')));
+const decades = chartData(
+  barsAt(weekdays('1980-12-12', '2026-12-23'), (i) => ({ close: 100 + 50 * Math.sin(i / 3), volume: i })),
+);
+
+describe('drawPlot', () => {
+  it('draws a line through every close when there is room', () => {
+    const { context, scene } = draw(year);
+    const line = context.find('stroke', COLORS.accent)!.steps;
+    expect(line).toHaveLength(year.bars.close.length);
+    expect(line[10][1]).toBeCloseTo(xOf(scene, 10));
+    expect(line[10][2]).toBeCloseTo(yOf(scene, year.bars.close[10]));
+  });
+
+  it('draws 46 years with no more points than the screen can show', () => {
+    const { context } = draw(decades);
+    expect(decades.time.length).toBeGreaterThan(12_000);
+    expect(context.find('stroke', COLORS.accent)!.steps.length).toBeLessThanOrEqual(2 * WIDTH + 2);
+    expect(context.find('fill', COLORS.volume)!.steps.length).toBeLessThanOrEqual(WIDTH / 4 + 1);
+  });
+
+  it('continues the line past both edges when zoomed in', () => {
+    const { context } = draw(year, { view: { from: 100.5, to: 150.5 } });
+    const line = context.find('stroke', COLORS.accent)!.steps;
+    expect(line[0][1]).toBeLessThan(0);
+    expect(line[line.length - 1][1]).toBeGreaterThan(WIDTH - AXIS);
+  });
+
+  it('labels the latest price while its bar is visible', () => {
+    const latest = '361.00';
+    expect(draw(year).context.texts()).toContain(latest);
+    expect(draw(year, { view: { from: 0, to: 200 } }).context.texts()).not.toContain(latest);
+  });
+
+  it('shows prices with the decimals of the instrument', () => {
+    const euro = chartData(barsAt(weekdays('2026-12-01', '2026-12-23'), () => ({ close: 1.1782 })), {
+      decimals: 4,
+    });
+    expect(draw(euro).context.texts()).toContain('1.1782');
+  });
+
+  it('writes no label over another one on the price axis', () => {
+    const { context } = draw(year);
+    const heights = context.drawn
+      .filter(({ kind, x }) => kind === 'text' && x > WIDTH - AXIS)
+      .map(({ y }) => y)
+      .sort((a, b) => a - b);
+    for (let i = 1; i < heights.length; i++) expect(heights[i] - heights[i - 1]).toBeGreaterThan(11);
+  });
+
+  it('draws a labelled line at the previous close', () => {
+    const { context, scene } = draw(chartData(year.bars, { reference: 120 }));
+    expect(context.texts()).toContain('Previous close 120.00');
+    const [start, end] = context.find('stroke', COLORS.muted)!.steps;
+    expect(start[2]).toBeCloseTo(yOf(scene, 120), -1);
+    expect(end[2]).toBe(start[2]);
+  });
+
+  it('leaves the rest of a running day empty', () => {
+    const day = tradingMinutes(['2026-12-23'], 1);
+    const morning = barsAt(day.slice(0, 90));
+    const data = chartData(morning, { time: Float64Array.from(day), intraday: true });
+    const line = draw(data).context.find('stroke', COLORS.accent)!.steps;
+    expect(line[line.length - 1][1]).toBeLessThan((WIDTH - AXIS) * 0.25);
+  });
+
+  it('draws nothing but the frame without bars', () => {
+    const { context } = draw(chartData(barsAt([])));
+    expect(context.find('stroke', COLORS.accent)).toBeUndefined();
+  });
+});
+
+describe('candles', () => {
+  const [monday, ...rest] = weekdays('2026-12-14', '2026-12-23');
+  const bars = barsAt([monday, ...rest], (i) =>
+    i === 0
+      ? { open: 100, close: 110, high: 115, low: 95, volume: 1 }
+      : { open: 110, close: 100, high: 112, low: 99, volume: 1 },
+  );
+
+  it('are hollow when the price rose and solid when it fell', () => {
+    const { context } = draw(chartData(bars), { style: 'candles' });
+    const up = context.find('fill', COLORS.up)!.steps;
+    const down = context.find('fill', COLORS.down)!.steps;
+    // Upper wick, body, hole in the body, lower wick.
+    expect(up).toHaveLength(4);
+    const [, body, hole] = up;
+    expect(hole[1]).toBeGreaterThan(body[1]);
+    expect(hole[3]).toBeLessThan(body[3]);
+    // Upper wick, body, lower wick for each of the others.
+    expect(down).toHaveLength(3 * rest.length);
+  });
+
+  it('put the wick in the middle of the body', () => {
+    for (const ratio of [1, 1.5, 2, 3]) {
+      const { context } = draw(chartData(bars), { style: 'candles', ratio });
+      const [wick, body] = context.find('fill', COLORS.down)!.steps;
+      expect(wick[1] + wick[3] / 2).toBe(body[1] + body[3] / 2);
+    }
+  });
+
+  it('start and end on whole pixels', () => {
+    const { context } = draw(year, { style: 'candles', view: { from: 10.3, to: 77.7 } });
+    for (const color of [COLORS.up, COLORS.down]) {
+      for (const [, ...values] of context.find('fill', color)?.steps ?? []) {
+        for (const value of values) expect(Number.isInteger(value)).toBe(true);
+      }
+    }
+  });
+
+  it('merge into wider ones when there are too many, and keep the extremes', () => {
+    const { context, scene } = draw(decades, { style: 'candles' });
+    const steps = [COLORS.up, COLORS.down].flatMap((color) => context.find('fill', color)!.steps);
+    expect(steps.length).toBeLessThan(4 * (WIDTH / 4));
+    const top = Math.min(...steps.map(([, , y]) => y));
+    expect(top).toBe(Math.round(yOf(scene, Math.max(...decades.bars.high))));
+  });
+});
+
+describe('drawCursor', () => {
+  function cursorOn(data: ChartData, cursor: Cursor | null, input: Partial<SceneInput> = {}) {
+    const scene = sceneOf(data, input);
+    const context = new FakeContext({ width: scene.width, height: scene.height });
+    drawCursor(context as unknown as CanvasRenderingContext2D, scene, cursor);
+    return { context, scene };
+  }
+
+  it('names the day and the price at the height of the pointer', () => {
+    const { context } = cursorOn(year, { index: 20, y: 100 });
+    expect(context.texts()).toContain('Jan 20, 2026');
+    expect(context.texts().some((text) => /^\d+\.\d\d$/.test(text))).toBe(true);
+  });
+
+  it('names the time on an intraday chart', () => {
+    const day = chartData(barsAt([at('2026-12-23 09:30'), at('2026-12-23 09:31')]), { intraday: true });
+    expect(cursorOn(day, { index: 1, y: null }).context.texts()).toContain('Dec 23, 9:31 AM');
+  });
+
+  it('sits on the closing price when it was moved with the keyboard', () => {
+    expect(cursorOn(year, { index: 20, y: null }).context.texts()).toContain('120.00');
+  });
+
+  it('keeps its label inside the chart', () => {
+    for (const index of [0, year.time.length - 1]) {
+      const { context } = cursorOn(year, { index, y: 10 });
+      const [, x, , width] = context.drawn.findLast(({ kind }) => kind === 'fill')!.steps[0];
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x + width).toBeLessThanOrEqual(WIDTH - AXIS);
+    }
+  });
+
+  it('is cleared when there is no cursor', () => {
+    expect(cursorOn(year, null).context.drawn).toEqual([]);
+  });
+});
+
+describe('drawHistory', () => {
+  it('fits everything into the strip', () => {
+    const context = new FakeContext({ width: 600, height: 40 });
+    drawHistory(context as unknown as CanvasRenderingContext2D, {
+      data: decades,
+      theme: COLORS,
+      ratio: 1,
+      width: 600,
+      height: 40,
+    });
+    const line = context.find('stroke', COLORS.accent)!.steps;
+    expect(line.length).toBeLessThanOrEqual(2 * 600 + 2);
+    for (const [, x, y] of line) {
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(600);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(40);
+    }
+  });
+});

@@ -1,0 +1,18 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    // Node runs these files directly and only strips the types.
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "experimentalDecorators": false,
+    "importHelpers": false,
+    "lib": ["ES2024", "DOM"],
+    "noEmit": true,
+    "target": "ES2024",
+    "types": ["node"],
+    "verbatimModuleSyntax": true
+  },
+  "files": [],
+  "include": ["**/*.ts", "../shared/**/*.ts", "../testing/**/*.ts", "../vitest.config.ts"],
+  "references": []
+}
