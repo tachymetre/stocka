@@ -44,6 +44,7 @@ function expect(condition: boolean, message: string): void {
 }
 
 const day = (time: number) => new Date(time * 1000).toISOString().slice(0, 10);
+const previousCloses = new Map<string, number | null>();
 
 async function chart(symbol: string, dataset: Dataset, minimum: number, maximum = Infinity): Promise<string> {
   const { quote, bars: encoded } = normalizeChart(await yahoo.chart(symbol, dataset));
@@ -52,10 +53,16 @@ async function chart(symbol: string, dataset: Dataset, minimum: number, maximum 
   expect(quote.symbol === symbol, `answered for ${quote.symbol}`);
   expect(quote.price > 0, `price ${quote.price}`);
   expect(count >= minimum && count <= maximum, `${count} bars, expected ${minimum} to ${maximum}`);
-  expect(Math.abs(bars.close[count - 1] / quote.price - 1) < 0.05, `last bar ${bars.close[count - 1]} is far from the price ${quote.price}`);
+  expect(Math.abs(bars.close[count - 1] - quote.price) <= 10 ** -quote.decimals, `the last bar ends at ${bars.close[count - 1]}, but the price is ${quote.price}`);
   for (let i = 1; i < count; i++) expect(bars.time[i] > bars.time[i - 1], `bar ${i} is not newer than the one before`);
+  const { previousClose } = quote;
+  const known = previousCloses.get(symbol) ?? previousClose;
+  previousCloses.set(symbol, known);
+  expect(previousClose === known, `the previous close is ${previousClose}, but ${known} in another time frame`);
   if (dataset === '1y') {
-    for (const field of ['previousClose', 'open', 'dayHigh', 'dayLow', 'yearHigh', 'yearLow', 'session'] as const) {
+    // A fund has a single price per day.
+    const ofDay = quote.type === 'MUTUALFUND' ? [] : (['open', 'dayHigh', 'dayLow'] as const);
+    for (const field of ['previousClose', ...ofDay, 'yearHigh', 'yearLow', 'session'] as const) {
       expect(quote[field] !== null, `no ${field}`);
     }
   }
@@ -70,11 +77,10 @@ await check('AAPL, full history', () => chart('AAPL', 'max', 11_000));
 await check('index', () => chart('^GSPC', '1y', 240, 266));
 await check('cryptocurrency', () => chart('BTC-USD', '1y', 360, 367));
 await check('currency', () => chart('EURUSD=X', '1y', 250, 270));
-await check('Tokyo', () => chart('7203.T', '1y', 230, 266));
-await check('mutual fund', async () => {
-  const { quote } = normalizeChart(await yahoo.chart('VFIAX', '1y'));
-  return `${quote.name}, ${quote.price} ${quote.currency}`;
-});
+await check('Tokyo, 1 day', () => chart('7203.T', '1d', 1, 391));
+await check('Tokyo, 1 year', () => chart('7203.T', '1y', 230, 266));
+await check('fund, 5 days', () => chart('VFIAX', '5d', 4, 5));
+await check('fund, 1 year', () => chart('VFIAX', '1y', 240, 266));
 await check('unknown symbol', async () => {
   const error = await yahoo.chart('NOSUCHSYMBOL', '1y').then(() => null, (reason: unknown) => reason);
   expect(error instanceof ApiError && error.code === 'not_found', `expected not_found, got ${error}`);
