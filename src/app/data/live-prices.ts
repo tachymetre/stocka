@@ -58,7 +58,10 @@ export class LivePrices {
       this.#isPaused();
       untracked(() => this.#plan());
     }, options);
-    document.addEventListener('visibilitychange', () => this.#plan());
+    const plan = () => this.#plan();
+    document.addEventListener('visibilitychange', plan);
+    // While a computer sleeps, no pause gets shorter. This is how it wakes up.
+    for (const type of ['focus', 'online']) window.addEventListener(type, plan);
   }
 
   toggle(): void {
@@ -89,7 +92,13 @@ export class LivePrices {
   async #refresh(): Promise<void> {
     const lookup = this.#page.lookup();
     this.#isRefreshing = true;
-    const isFine = await this.#shown().refresh();
+    const isFine = await this.#shown()
+      .refresh()
+      .catch((error: unknown) => {
+        // A bug, but no reason to stop following the prices.
+        console.error(error);
+        return false;
+      });
     this.#isRefreshing = false;
     // By now, someone may be looking at something else, and that begins with a pause of its own.
     if (lookup === this.#page.lookup()) {

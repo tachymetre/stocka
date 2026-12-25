@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { FakeServer, chartUrl, sampleDetails, sampleQuote, settle } from '../../testing/fake-server';
 import { at, barsAt, tradingMinutes, weekdays } from '../../testing/sample-bars';
+import { encodeBars } from '../../../shared/bars';
 import { QuoteStore } from './quote-store';
 
 const APPLE = sampleQuote();
@@ -474,6 +475,38 @@ describe('QuoteStore', () => {
       store.lookUp('AAPL', '1d');
       await settle();
       expect([store.quote()!.price, priceInChart()]).toEqual([274, 274]);
+    });
+
+    it('keeps the official opening price, which the minutes of a day do not know', async () => {
+      const official = store.quote()!.open;
+      const day = barsAt([at('2026-12-23 15:59')], () => ({ close: 274 }));
+      const minutes = { symbol: 'AAPL=X', price: 274, open: 270.12, session: OPEN };
+      const publish = (time: number) =>
+        server.answer(chartUrl('AAPL', '1d'), {
+          quote: sampleQuote({ ...minutes, time }),
+          bars: encodeBars(day, 60, 100),
+        });
+      publish(APPLE.time + 15);
+      store.changeFrame('1d');
+      await settle();
+      expect(store.quote()).toMatchObject({ price: 274, open: official, symbol: 'AAPL' });
+      // The next day has another one.
+      publish(APPLE.time + 20 * 3_600);
+      await store.refresh();
+      expect(store.quote()!.open).toBe(270.12);
+    });
+
+    it('shows a chart that was missing before', async () => {
+      server.fail(chartUrl('AAPL', '1d'));
+      store.changeFrame('1d');
+      await settle();
+      expect(store.chartError()?.code).toBe('upstream');
+      expect(await store.refresh()).toBe(false);
+      expect(store.chartError()?.code).toBe('upstream');
+      trade('AAPL', 274, 15);
+      expect(await store.refresh()).toBe(true);
+      expect(store.chartError()).toBeNull();
+      expect(store.chart()!.lookup.frame).toBe('1d');
     });
 
     it('changes nothing when there is nothing new', async () => {
