@@ -60,13 +60,13 @@ describe('TimeAxis', () => {
     ]);
   });
 
-  it('never puts two labels too close together', () => {
+  it('never puts two labels too close together', async () => {
     const daily = new TimeAxis(Float64Array.from(weekdays('1980-12-12', '2026-12-23')), false);
     const intraday = new TimeAxis(
       Float64Array.from(tradingMinutes(['2026-12-18', '2026-12-21', '2026-12-22', '2026-12-23'], 5)),
       true,
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom({ axis: daily, count: 12_009 }, { axis: intraday, count: 312 }),
         fc.double({ min: 0, max: 1, noNaN: true }),

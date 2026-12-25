@@ -13,8 +13,8 @@ describe('priceTicks', () => {
     expect(ticks.decimals).toBe(decimals);
   });
 
-  it('gives round, evenly spaced values inside the range that can be told apart', () => {
-    fc.assert(
+  it('gives round, evenly spaced values inside the range that can be told apart', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0.0001, max: 1e6, noNaN: true }),
         fc.double({ min: 0.001, max: 1e6, noNaN: true }),
@@ -23,9 +23,11 @@ describe('priceTicks', () => {
           const { values, decimals } = priceTicks(low, low + range, maxTicks);
           expect(values.length).toBeLessThanOrEqual(maxTicks + 1);
           expect(new Set(values.map((value) => value.toFixed(decimals))).size).toBe(values.length);
+          // A million is only known to a ten-billionth, however small the range is.
+          const precision = (low + range) * 2 ** -51;
           for (const value of values) {
-            expect(value).toBeGreaterThanOrEqual(low - range * 1e-9);
-            expect(value).toBeLessThanOrEqual(low + range * (1 + 1e-9));
+            expect(value).toBeGreaterThanOrEqual(low - precision);
+            expect(value).toBeLessThanOrEqual(low + range + precision);
           }
         },
       ),

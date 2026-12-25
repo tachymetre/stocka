@@ -37,14 +37,14 @@ describe('encodeBars and decodeBars', () => {
     expect(decodeBars(encodeBars(bars, 86_400, 100))).toEqual(bars);
   });
 
-  it('survives JSON and any valid history', () => {
+  it('survives JSON and any valid history', async () => {
     const cents = fc.integer({ min: 1, max: 50_000_000 });
     const row = fc.record({
       gap: fc.integer({ min: 1, max: 5_000 }),
       prices: fc.tuple(cents, cents, cents, cents),
       volume: fc.integer({ min: 0, max: 1e12 }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(row, { maxLength: 60 }), fc.integer({ min: -30_000, max: 30_000 }), (rows, start) => {
         let time = start;
         const bars = barsOf(
