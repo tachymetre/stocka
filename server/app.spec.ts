@@ -322,6 +322,12 @@ describe('the built site', () => {
     expect(await response.text()).toContain('<title>Site</title>');
   });
 
+  it('has Chrome compile scripts while they are still loading', async () => {
+    const script = await (await get('/main-ABCD1234.js')).text();
+    expect(script).toMatch(/^\/\/# allFunctionsCalledOnLoad\nconsole\.log/);
+    expect(await (await get('/')).text()).toMatch(/^<!doctype html>/);
+  });
+
   it('lets browsers keep hashed files forever', async () => {
     const response = await get('/main-ABCD1234.js', { 'accept-encoding': 'br' });
     expect(response.headers.get('cache-control')).toContain('immutable');
