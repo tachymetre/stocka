@@ -17,6 +17,9 @@ import { LookupLink } from './search/lookup-link';
           <a [appLookup]="example.symbol"><strong>{{ example.symbol }}</strong> {{ example.name }}</a>
         </li>
       }
+      <li>
+        <a appLookup="AAPL" [compared]="others"><strong>AAPL, MSFT, GOOG</strong> in one chart</a>
+      </li>
     </ul>
   `,
 })
@@ -29,4 +32,5 @@ export class Welcome {
     { symbol: '^GSPC', name: 'S&P 500 index' },
     { symbol: 'BTC-USD', name: 'Bitcoin' },
   ];
+  protected readonly others = ['MSFT', 'GOOG'];
 }

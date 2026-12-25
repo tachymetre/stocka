@@ -13,7 +13,8 @@
   /* Told apart by colour-blind readers too; falling candles are also filled. */
   --candle-up: #00a888;
   --candle-down: #d63031;
-  /* The stock itself and up to three others. Every pair can be told apart, in both modes. */
+  /* The stock itself and up to three others. In both modes, every pair can be told apart, also by
+     red-green colour-blind readers. */
   --line-0: var(--accent);
   --line-1: #d28e05;
   --line-2: #00a888;

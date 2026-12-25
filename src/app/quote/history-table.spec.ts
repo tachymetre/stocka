@@ -1,5 +1,11 @@
 import { catchDownloads, change, find, render, textOf } from '../../testing/render';
-import { barsAt, chartData, tradingMinutes, weekdays } from '../../testing/sample-bars';
+import {
+  barsAt,
+  chartData,
+  comparedLine,
+  tradingMinutes,
+  weekdays,
+} from '../../testing/sample-bars';
 import type { ChartData } from '../chart/chart-data';
 import type { Excerpt } from '../chart/price-chart';
 import type { Viewport } from '../chart/viewport';
@@ -123,6 +129,20 @@ describe('HistoryTable', () => {
     expect(lines).toHaveLength(201);
     expect(lines[0]).toBe('"date","open","high","low","close","volume"');
     expect(lines[1]).toBe('"2026-12-23",220.08,220.08,220.08,220.08,13008');
+  });
+
+  it('saves the prices of the compared stocks, too', async () => {
+    const files = catchDownloads();
+    const young = history.bars.close.map((_, i) => (i < COUNT - 2 ? NaN : i));
+    const compared = [comparedLine('MSFT', history.bars.close), comparedLine('SLOW', null), comparedLine('NEW', young)];
+    const together = chartData(history.bars, { compared });
+    const page = render(HistoryTable, { excerpt: excerpt(together, { from: COUNT - 3, to: COUNT }) });
+    find(page, 'button', 'Download CSV').click();
+    expect(files[0].name).toBe('AAPL_MSFT_NEW_history_2026-12-21_2026-12-23.csv');
+    const lines = (await files[0].text).split('\r\n');
+    expect(lines[0]).toBe('"date","open","high","low","close","volume","MSFT","NEW"');
+    expect(lines[1]).toBe(`"2026-12-23",220.08,220.08,220.08,220.08,13008,220.08,${COUNT - 1}`);
+    expect(lines[3]).toMatch(/^"2026-12-21",.*,220.06,$/);
   });
 
   it('saves intraday bars with their time', async () => {

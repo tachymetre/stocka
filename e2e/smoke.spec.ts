@@ -19,7 +19,8 @@ const EXAMPLES = [
 for (const [symbol, name, price] of EXAMPLES) {
   test(`the example ${symbol} opens with prices, chart, figures and history`, async ({ page, stocka }) => {
     await stocka.open();
-    await page.getByRole('list', { name: 'Examples' }).getByRole('link', { name: symbol }).click();
+    const example = page.getByRole('link').filter({ has: page.getByText(symbol, { exact: true }) });
+    await example.click();
     await stocka.expectQuote(name, price);
     await expect(stocka.field).toHaveValue(symbol);
     await expect(page).toHaveTitle(/ [▲▼] \d+\.\d\d% · Stocka$/);
@@ -28,6 +29,15 @@ for (const [symbol, name, price] of EXAMPLES) {
     await expect(stocka.history.getByRole('rowheader').first()).toHaveText('Dec 23, 2026');
   });
 }
+
+test('the example with three stocks opens as a comparison', async ({ page, stocka }) => {
+  await stocka.open();
+  await page.getByRole('link', { name: 'AAPL, MSFT, GOOG in one chart' }).click();
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  await expect(stocka.value('MSFT')).toContainText('%');
+  await expect(stocka.value('GOOG')).toContainText('%');
+  await expect(page).toHaveURL('/?symbol=AAPL&compare=MSFT+GOOG');
+});
 
 test('needs nothing but its own server', async ({ page, stocka, baseURL }) => {
   const others: string[] = [];
