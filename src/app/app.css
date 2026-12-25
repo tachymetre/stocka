@@ -54,11 +54,15 @@
   box-sizing: border-box;
 }
 
+/*
+ * Everything that holds text is measured in `rem`, and the width of the window in `em`. Both follow
+ * the font size that is set in the browser. A `rem` is 16 pixels until someone changes that.
+ */
 body {
   margin: 0;
   background: var(--page);
   color: var(--ink);
-  font: 16px/1.5 system-ui, sans-serif;
+  font: 1rem/1.5 system-ui, sans-serif;
 }
 
 h1,
@@ -86,7 +90,7 @@ ul {
 
 button,
 input {
-  height: 36px;
+  min-height: 2.25rem;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
@@ -131,15 +135,16 @@ a {
 app-root > header,
 app-root > main,
 app-root > footer {
-  max-width: 1120px;
+  max-width: 70rem;
   margin: 0 auto;
   padding: 16px;
 }
 
 app-root > header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 24px;
+  gap: 8px 24px;
 }
 
 /* Keeps the footer below the fold, where nobody sees it move. */
@@ -182,9 +187,9 @@ footer {
 /* Search */
 
 app-symbol-search {
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
-  max-width: 520px;
+  max-width: 32.5rem;
 }
 
 app-symbol-search form {
@@ -270,7 +275,7 @@ app-watchlist {
 
 /* There is always room for the button that can appear in it. */
 app-watchlist .section-head {
-  min-height: 36px;
+  min-height: 2.25rem;
 }
 
 app-watchlist > button {
@@ -310,7 +315,7 @@ app-watchlist > button {
 .watchlist a {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
+  min-height: 2.75rem;
   padding-left: 12px;
   color: var(--ink);
   text-decoration: none;
@@ -368,6 +373,7 @@ app-watchlist > button {
 
 .watchlist button {
   width: 40px;
+  padding: 0;
   border: 0;
   background: none;
   color: var(--muted);
@@ -383,7 +389,7 @@ app-watchlist > button {
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 40em) {
   .watchlist > p {
     grid-template: 'symbol trend change' / minmax(0, 1fr) 72px minmax(7.5rem, max-content);
   }
@@ -397,12 +403,12 @@ app-watchlist > button {
       'symbol trend price'
       'name trend change' / minmax(0, 1fr) 72px minmax(7.5rem, max-content);
     align-content: center;
-    min-height: 60px;
+    min-height: 3.75rem;
   }
 }
 
 /* The numbers matter more than the shape. */
-@media (max-width: 350px) {
+@media (max-width: 21.875em) {
   .watchlist > p,
   .watchlist a {
     grid-template-columns: minmax(0, 1fr) 0 minmax(7.5rem, max-content);
@@ -473,12 +479,13 @@ app-headline {
 
 .title button {
   justify-self: start;
-  height: 30px;
+  min-height: 1.875rem;
+  white-space: nowrap;
 }
 
 /* Never narrower than a full price line, so nothing wraps when the prices arrive. */
 app-headline > div {
-  flex: 1 1 340px;
+  flex: 1 1 21.25rem;
 }
 
 .price p:first-child {
@@ -522,7 +529,7 @@ app-key-stats dd,
 
 app-key-stats dl {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(17.5rem, 100%), 1fr));
   column-gap: 32px;
 }
 
@@ -564,8 +571,9 @@ app-key-stats dd {
   content: '';
 }
 
+/* The table calculates the height of its rows, because it only creates those that are visible. */
 .history {
-  height: 416px;
+  height: calc(13 * var(--row));
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -574,13 +582,13 @@ app-key-stats dd {
 
 .history table {
   width: 100%;
-  min-width: 680px;
+  min-width: 42.5rem;
   border-collapse: collapse;
   table-layout: fixed;
 }
 
 .history tr:not(.spacer) {
-  height: 32px;
+  height: var(--row);
 }
 
 .history th,
@@ -644,15 +652,15 @@ app-key-stats dd {
 }
 
 #indicators input {
-  width: 18px;
-  height: 18px;
+  width: 1.125rem;
+  min-height: 1.125rem;
   margin: 0;
   accent-color: var(--accent);
 }
 
 .chart-bar app-symbol-search {
-  flex: 1 1 180px;
-  max-width: 320px;
+  flex: 1 1 11.25rem;
+  max-width: 20rem;
 }
 
 /* The crosshair needs more lines than the summary, and the chart below must not move for it. */
@@ -663,7 +671,7 @@ app-key-stats dd {
   flex-wrap: wrap;
   align-content: flex-start;
   gap: 0 16px;
-  min-height: calc((var(--lines) + var(--more)) * 21px + 16px);
+  min-height: calc((var(--lines) + var(--more)) * 1.3125rem + 16px);
   padding: 8px 0;
   font-size: 0.875rem;
 }
@@ -673,13 +681,13 @@ app-key-stats dd {
   --more: 1;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 60em) {
   .chart-readout {
     --lines: 2;
   }
 }
 
-@media (max-width: 540px) {
+@media (max-width: 33.75em) {
   .chart-readout {
     --lines: 3;
   }
@@ -689,7 +697,7 @@ app-key-stats dd {
   }
 }
 
-@media (max-width: 400px) {
+@media (max-width: 25em) {
   .chart-readout {
     --lines: 4;
   }
@@ -706,7 +714,7 @@ app-key-stats dd {
 
 /* The names behind it stay where they are when this text gets shorter. */
 .chart-readout.comparing > :first-child {
-  min-width: 270px;
+  min-width: 16.875rem;
 }
 
 .chart-readout.comparing > div {
@@ -729,9 +737,9 @@ app-key-stats dd {
 }
 
 .chart-readout button {
-  width: 24px;
-  height: 24px;
-  margin: -2px 0 -2px -4px;
+  width: 1.5rem;
+  min-height: 1.5rem;
+  margin: -0.125rem 0 -0.125rem -4px;
   padding: 0;
   border: 0;
   background: none;
@@ -815,8 +823,7 @@ app-key-stats dd {
   position: absolute;
   right: 1px;
   bottom: 1px;
-  height: auto;
-  min-height: 24px;
+  min-height: 1.5rem;
   padding: 0 8px;
   font-size: 0.75rem;
 }
@@ -839,7 +846,7 @@ app-key-stats dd {
   font-size: 0.8125rem;
 }
 
-@media (min-width: 740px) {
+@media (min-width: 46.25em) {
   .price {
     text-align: right;
   }
@@ -849,7 +856,7 @@ app-key-stats dd {
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 30em) {
   /* All time frames in one row. */
   .chart-bar .buttons:first-child {
     display: grid;
@@ -869,10 +876,67 @@ app-key-stats dd {
   .section-head .muted {
     order: 1;
     width: 100%;
-    min-height: 24px;
+    min-height: 1.5rem;
   }
 
   app-root > header {
-    gap: 12px;
+    column-gap: 12px;
+  }
+}
+
+/* Narrower than any phone. But with text twice as large as usual, this is all of them. */
+@media (max-width: 19.9em) {
+  .watchlist > p {
+    display: none;
+  }
+
+  .watchlist a {
+    grid-template: 'symbol' 'name' 'price' 'change' / minmax(0, 1fr);
+    padding-block: 8px;
+  }
+
+  .watchlist .price,
+  .watchlist .change {
+    text-align: left;
+    white-space: normal;
+  }
+
+  .title {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chart-bar .buttons:first-child {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .chart-readout {
+    --lines: 6;
+  }
+
+  .chart-readout.comparing > div {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  .chart-readout.comparing > :first-child {
+    min-width: 0;
+  }
+
+  app-symbol-search [role='option'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  app-symbol-search [role='option'] > :last-child {
+    display: none;
+  }
+
+  app-key-stats dl > div {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  app-key-stats dd {
+    flex-basis: auto;
   }
 }

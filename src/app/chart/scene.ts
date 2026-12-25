@@ -4,7 +4,7 @@ import type { Theme } from './theme';
 import { visibleBars } from './viewport';
 import type { Viewport } from './viewport';
 
-/** Heights in CSS pixels. */
+/** Heights in CSS pixels. The first one grows with the text. */
 const TIME_AXIS_HEIGHT = 26;
 const PANE_GAP = 10;
 /** The chart gets higher by this and the gap when it shows the relative strength. */
@@ -48,6 +48,8 @@ export interface PlotLine {
  * device pixels come out sharp and need no anti-aliasing.
  */
 export interface Scene extends SceneInput {
+  /** Like `ratio`, for text and everything that has to grow with it. */
+  readonly textRatio: number;
   /** Whether the axis shows percentages, to compare stocks that cost different amounts. */
   readonly inPercent: boolean;
   readonly lines: readonly PlotLine[];
@@ -71,7 +73,7 @@ export interface Scene extends SceneInput {
 }
 
 export function createScene(input: SceneInput): Scene {
-  const { data, view, isLog, ratio, width, height, axisWidth } = input;
+  const { data, view, isLog, theme, ratio, width, height, axisWidth } = input;
   const { bars } = data;
   const inPercent = data.compared.length > 0;
   const style = inPercent ? 'line' : input.style;
@@ -117,8 +119,9 @@ export function createScene(input: SceneInput): Scene {
   // There is nothing below the floor, so do not leave room for it.
   const bottom = Math.max(toHeight(low) - margin, low < floor ? -Infinity : toHeight(floor));
 
+  const textRatio = ratio * theme.textScale;
   const gap = Math.round(PANE_GAP * ratio);
-  const strengthBottom = height - Math.round(TIME_AXIS_HEIGHT * ratio);
+  const strengthBottom = height - Math.round(TIME_AXIS_HEIGHT * textRatio);
   const strengthTop = strengthBottom - (data.strength ? Math.round(STRENGTH_HEIGHT * ratio) : 0);
   const volumeBottom = data.strength ? strengthTop - gap : strengthBottom;
   const volumeHeight = maxVolume > 0 ? Math.round(volumeBottom * VOLUME_SHARE) : 0;
@@ -127,6 +130,7 @@ export function createScene(input: SceneInput): Scene {
   const plotWidth = width - axisWidth;
   return {
     ...input,
+    textRatio,
     style,
     inPercent,
     lines,
