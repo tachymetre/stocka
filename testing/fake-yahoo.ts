@@ -14,7 +14,7 @@ const DAY = 86_400;
 const MINUTE = 60;
 
 /** The simulated clock stands still: Wednesday, 23 December 2026, 4:00 PM in New York. */
-export const FAKE_NOW = Date.UTC(2026, 11, 23, 21) / 1000;
+const FAKE_NOW = Date.UTC(2026, 11, 23, 21) / 1000;
 
 interface Instrument {
   readonly symbol: string;
