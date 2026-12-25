@@ -5,6 +5,7 @@ import { ApiError } from '../errors.ts';
 import { ZoneClock } from './zone-clock.ts';
 
 const DAY = 86_400;
+const HOUR = 3_600;
 const MINUTE = 60;
 
 type Json = Record<string, unknown>;
@@ -52,11 +53,11 @@ export function normalizeChart(raw: unknown): ChartResponse {
     throw new ApiError('upstream', 'Yahoo sent a chart in an unexpected format.');
   }
 
-  // '1m', '5m', '1h' are intraday; '1d' and the coarser '1wk' and '1mo' are not.
-  const daily = !/^\d+[mh]$/.test(text(meta['dataGranularity']) ?? '');
+  const interval = readInterval(text(meta['dataGranularity']));
+  const daily = interval === DAY;
   const step = daily ? DAY : MINUTE;
   const offset = offsetIn(text(meta['exchangeTimezoneName']), number(meta['gmtoffset']) ?? 0);
-  const bars = readBars(result, step, offset);
+  const bars = readBars(result, interval, step, offset);
   const decimals = shownDecimals(price, number(meta['priceHint']) ?? 2);
   const time = number(meta['regularMarketTime']) ?? 0;
   const marketTime = time + offset(time);
@@ -88,7 +89,18 @@ export function normalizeChart(raw: unknown): ChartResponse {
   return { quote, bars: encodeBars(bars, step, 10 ** priceDecimals(bars, decimals)) };
 }
 
-function readBars(result: Json, step: number, offset: (time: number) => number): Bars {
+/** Seconds per bar. '1m', '5m' and '1h' are intraday; '1d' and the coarser '1wk' and '1mo' are not. */
+function readInterval(granularity: string | null): number {
+  const [, count, unit] = /^(\d+)([mh])$/.exec(granularity ?? '') ?? [];
+  return count ? Number(count) * (unit === 'h' ? HOUR : MINUTE) : DAY;
+}
+
+function readBars(
+  result: Json,
+  interval: number,
+  step: number,
+  offset: (time: number) => number,
+): Bars {
   const times = array(result['timestamp']);
   const columns = object(array(object(result['indicators'])['quote'])[0]);
   const open = array(columns['open']);
@@ -109,16 +121,28 @@ function readBars(result: Json, step: number, offset: (time: number) => number):
     if (sessions.length > 0 && !sessions.some(([from, to]) => utc >= from && utc < to)) continue;
 
     const time = Math.floor((utc + offset(utc)) / step) * step;
-    // While the market is open the last bar comes twice; the second one is the live one.
-    if (n > 0 && bars.time[n - 1] === time) n--;
-
     const o = number(open[i]) ?? c;
+    const h = Math.max(number(high[i]) ?? c, o, c);
+    const l = Math.min(number(low[i]) ?? c, o, c);
+    const v = number(volume[i]) ?? 0;
+
+    // While the market is open, the latest price comes as one more row. It belongs
+    // to the bar that is still running, and repeats that bar when it is a whole day.
+    const last = n - 1;
+    if (n > 0 && time < bars.time[last] + interval) {
+      bars.high[last] = Math.max(bars.high[last], h);
+      bars.low[last] = Math.min(bars.low[last], l);
+      bars.close[last] = c;
+      bars.volume[last] = Math.max(bars.volume[last], v);
+      continue;
+    }
+
     bars.time[n] = time;
     bars.open[n] = o;
-    bars.high[n] = Math.max(number(high[i]) ?? c, o, c);
-    bars.low[n] = Math.min(number(low[i]) ?? c, o, c);
+    bars.high[n] = h;
+    bars.low[n] = l;
     bars.close[n] = c;
-    bars.volume[n] = number(volume[i]) ?? 0;
+    bars.volume[n] = v;
     n++;
   }
 

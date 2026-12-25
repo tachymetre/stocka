@@ -1,4 +1,10 @@
-import { changeColorScheme, contextOf, installFakeCanvas, resizeTo } from '../../testing/fake-canvas';
+import {
+  changeColorScheme,
+  changeResolution,
+  contextOf,
+  installFakeCanvas,
+  resizeTo,
+} from '../../testing/fake-canvas';
 import { barsAt, chartData, tradingMinutes, weekdays } from '../../testing/sample-bars';
 import { ChartEngine } from './chart-engine';
 import type { ChartData } from './chart-data';
@@ -116,12 +122,17 @@ describe('drawing', () => {
     expect([canvas.width, canvas.height]).toEqual([1_000, 600]);
   });
 
-  it('notices when the window moves to a screen with another resolution', () => {
+  it('is drawn again at once when the window moves to a screen with another resolution', () => {
     show(year);
-    vi.stubGlobal('devicePixelRatio', 3);
-    engine.zoomIn();
-    nextFrame();
-    expect((host.children[0] as HTMLCanvasElement).width).toBe(2_400);
+    const history = contextOf(strip.children[0]);
+    for (const ratio of [2, 3, 1.5]) {
+      const before = [plot().repaints, history.repaints];
+      changeResolution(ratio);
+      expect((host.children[0] as HTMLCanvasElement).width).toBe(800 * ratio);
+      expect((strip.children[0] as HTMLCanvasElement).width).toBe(800 * ratio);
+      expect(plot().repaints).toBeGreaterThan(before[0]);
+      expect(history.repaints).toBeGreaterThan(before[1]);
+    }
   });
 
   it('follows a change of the colour scheme', () => {

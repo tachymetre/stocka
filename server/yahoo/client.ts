@@ -127,7 +127,10 @@ export class YahooClient {
     await page.body?.cancel();
 
     const response = await this.#send('session', '/v1/test/getcrumb', {}, { cookie });
-    const crumb = (await response.text()).trim();
+    const text = await response.text().catch((cause: unknown) => {
+      throw connectionError(cause);
+    });
+    const crumb = text.trim();
     if (!response.ok || !crumb || crumb.includes('<')) {
       throw new ApiError('upstream', 'Yahoo did not hand out a session for company details.');
     }
@@ -151,6 +154,8 @@ export class YahooClient {
     try {
       return await response.json();
     } catch (cause) {
+      // The connection can also break in the middle of an answer.
+      if (!(cause instanceof SyntaxError)) throw connectionError(cause);
       throw new ApiError('upstream', 'Yahoo sent a response that is not JSON.', { cause });
     }
   }
@@ -186,12 +191,15 @@ export class YahooClient {
         signal: AbortSignal.timeout(this.#timeoutMs),
       });
     } catch (cause) {
-      if (cause instanceof DOMException && cause.name === 'TimeoutError') {
-        throw new ApiError('timeout', 'Yahoo took too long to answer.', { cause });
-      }
-      throw new ApiError('upstream', 'Yahoo could not be reached.', { cause });
+      throw connectionError(cause);
     }
   }
+}
+
+function connectionError(cause: unknown): ApiError {
+  return cause instanceof DOMException && cause.name === 'TimeoutError'
+    ? new ApiError('timeout', 'Yahoo took too long to answer.', { cause })
+    : new ApiError('upstream', 'Yahoo could not be reached.', { cause });
 }
 
 function rateLimited(): ApiError {

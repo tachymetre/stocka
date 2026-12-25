@@ -26,7 +26,8 @@ npm start
 ```
 
 This opens `http://localhost:4200/`. Without internet, or when Yahoo has a bad day, use
-`npm run start:offline`: the same app and the same server, with simulated prices.
+`npm run start:offline`: the same app and the same server, with simulated prices. The server uses
+port 3000. If that is taken, set the environment variable `API_PORT` to another number.
 
 To see it at full speed, run the production build at `http://localhost:3000/`:
 
@@ -73,9 +74,9 @@ Compared with the version before the rewrite, which drew SVG charts with D3 and 
 | Show the full history (46 years, 12,000 days)       | 204 ms  | 20 ms   |
 | One step of zooming in the full history             | 52 ms   | 1.8 ms  |
 
-In the running app, a stock that was looked up before is back on screen in 2 to 11 ms. A new one
-takes 30 to 80 ms, plus the time that Yahoo needs to answer. Zooming runs at 60 frames per second,
-no matter how many days are visible.
+In the running app, a stock that was looked up before takes 2 to 4 ms to draw again, so it is there
+with the next frame. A new one is on screen 25 to 60 ms after pressing Enter, plus the time that
+Yahoo needs to answer. Zooming runs at 60 frames per second, no matter how many days are visible.
 
 <details>
 <summary>How this was measured</summary>
@@ -145,17 +146,18 @@ converts times to those of the exchange, and turns every failure into a message 
 
 ## Tests
 
-`npm test` runs 450 tests in about ten seconds:
+`npm test` runs more than 450 tests in about ten seconds:
 
 - **Unit tests** for all calculations. Some of them do not check examples but rules, with a hundred
   or more random cases each: zooming never leaves the data, decoding returns what was encoded,
   prices look exactly like those of `Intl`.
 - **Component tests** for each part of the page and for the page as a whole.
 - **Integration tests** for the server with real connections to a simulated Yahoo that also
-  misbehaves: it hangs, limits requests, sends HTML instead of data, and lets sessions expire.
+  misbehaves: it hangs, breaks off in the middle of an answer, limits requests, sends HTML instead
+  of data, and lets sessions expire.
 
-`npm run e2e` runs 126 tests in about a minute, against the production build in a real browser. The
-first time, get that browser with `npx playwright install chromium`.
+`npm run e2e` runs about 130 tests in about a minute, against the production build in a real
+browser. The first time, get that browser with `npx playwright install chromium`.
 
 | File                                                     | What it covers                                                                    |
 | -------------------------------------------------------- | --------------------------------------------------------------------------------- |

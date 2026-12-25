@@ -160,20 +160,34 @@ export function resizeTo(width: number, height: number): void {
 class FakeMediaQuery extends EventTarget {
   matches = false;
 }
-const mediaQuery = new FakeMediaQuery();
+const mediaQueries = new Map<string, FakeMediaQuery>();
+
+function mediaQuery(query: string): FakeMediaQuery {
+  let known = mediaQueries.get(query);
+  if (!known) mediaQueries.set(query, (known = new FakeMediaQuery()));
+  return known;
+}
 
 /** What happens when someone turns on dark mode. */
 export function changeColorScheme(): void {
-  mediaQuery.dispatchEvent(new Event('change'));
+  mediaQuery('(prefers-color-scheme: dark)').dispatchEvent(new Event('change'));
+}
+
+/** What happens when someone moves the window to another screen, or zooms the whole page. */
+export function changeResolution(ratio: number): void {
+  const before = mediaQuery(`(resolution: ${devicePixelRatio}dppx)`);
+  vi.stubGlobal('devicePixelRatio', ratio);
+  before.dispatchEvent(new Event('change'));
 }
 
 /** Adds the browser features that the chart needs and jsdom lacks. */
 export function installFakeCanvas(): void {
   observedSize = { width: 800, height: 400 };
   observers.clear();
+  mediaQueries.clear();
   vi.stubGlobal('Path2D', FakePath2D);
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
-  vi.stubGlobal('matchMedia', () => mediaQuery);
+  vi.stubGlobal('matchMedia', mediaQuery);
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
     this: HTMLCanvasElement,
   ) {

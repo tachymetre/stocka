@@ -56,6 +56,8 @@ export class QuoteStore {
   readonly #chartError = signal<MarketError | null>(null);
   readonly #alternatives = signal<readonly SearchMatch[]>([]);
   readonly #answeredIn = signal<number | null>(null);
+  /** The details that belong below the current quote. Answers to earlier requests come too late. */
+  #awaited: Promise<QuoteDetails> | null = null;
 
   /** What was asked for. The rest may still belong to the lookup before. */
   readonly lookup = this.#lookup.asReadonly();
@@ -191,13 +193,14 @@ export class QuoteStore {
   }
 
   async #showDetails(symbol: string, request: Promise<QuoteDetails>): Promise<void> {
+    this.#awaited = request;
     const known = this.#api.peekDetails(symbol);
     this.#details.set(known ? { state: 'ready', value: known } : LOADING);
     const details: Details = await request.then(
       (value) => ({ state: 'ready', value }) as const,
       () => (known ? ({ state: 'ready', value: known } as const) : ({ state: 'failed' } as const)),
     );
-    if (this.#quote()?.symbol === symbol) this.#details.set(details);
+    if (this.#awaited === request) this.#details.set(details);
   }
 
   #fail(lookup: Lookup, error: MarketError): void {
@@ -218,6 +221,7 @@ export class QuoteStore {
   #clear(): void {
     this.#quote.set(null);
     this.#chart.set(null);
+    this.#awaited = null;
     this.#details.set(LOADING);
     this.#error.set(null);
     this.#chartError.set(null);

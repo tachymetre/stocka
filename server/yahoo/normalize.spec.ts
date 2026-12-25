@@ -103,6 +103,37 @@ describe('normalizeChart', () => {
     expect(quote.previousClose).toBe(11);
   });
 
+  it('merges the latest price into the bar that is still running', () => {
+    const at = (time: string) => utc(`2026-12-23T${time}Z`);
+    const { bars } = normalizeChart(
+      yahooChart({
+        meta: { dataGranularity: '5m', regularMarketTime: at('15:07:41') },
+        result: { timestamp: [at('15:00:00'), at('15:05:00'), at('15:07:41')] },
+        quote: {
+          open: [10, 11, 12.9],
+          high: [11.5, 12, 12.9],
+          low: [9.5, 10.5, 12.9],
+          close: [11, 11.8, 12.9],
+          volume: [1000, 2000, 0],
+        },
+      }),
+    );
+    const { time, open, high, low, close, volume } = decodeBars(bars);
+    expect([...time]).toEqual([utc('2026-12-23T10:00:00Z'), utc('2026-12-23T10:05:00Z')]);
+    expect([open[1], high[1], low[1], close[1], volume[1]]).toEqual([11, 12.9, 10.5, 12.9, 2000]);
+  });
+
+  it('keeps the closing auction as a bar of its own', () => {
+    const at = (time: string) => utc(`2026-12-23T${time}Z`);
+    const { bars } = normalizeChart(
+      yahooChart({
+        meta: { dataGranularity: '15m' },
+        result: { timestamp: [at('20:30:00'), at('20:45:00'), at('21:00:00')] },
+      }),
+    );
+    expect([...decodeBars(bars).close]).toEqual([11, 11.8, 12.5]);
+  });
+
   it('drops the empty rows Yahoo pads gaps with', () => {
     const { bars } = normalizeChart(
       yahooChart({ quote: { open: [10, null, 12], high: [11.5, null, 12.8], low: [9.5, null, 11.9], close: [11, null, 12.5], volume: [1000, null, 5000] } }),

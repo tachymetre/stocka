@@ -41,6 +41,7 @@ const TIMEOUT_MS = 20_000;
 
 interface Entry {
   readonly value: unknown;
+  /** By `Date`, because `performance.now()` stands still while a computer sleeps. */
   readonly receivedAt: number;
 }
 
@@ -98,7 +99,7 @@ export class MarketApi {
     parse = (body: Received) => body as unknown as T,
   ): Promise<T> {
     const known = this.#entries.get(url);
-    if (known && performance.now() - known.receivedAt < FRESH_MS) {
+    if (known && Date.now() - known.receivedAt < FRESH_MS) {
       return Promise.resolve(known.value as T);
     }
     let pending = this.#pending.get(url);
@@ -117,7 +118,7 @@ export class MarketApi {
   #remember(url: string, value: unknown): void {
     // A map keeps insertion order, so the first key is the oldest entry.
     this.#entries.delete(url);
-    this.#entries.set(url, { value, receivedAt: performance.now() });
+    this.#entries.set(url, { value, receivedAt: Date.now() });
     if (this.#entries.size > MAX_ENTRIES) {
       this.#entries.delete(this.#entries.keys().next().value!);
     }
@@ -138,9 +139,12 @@ function searchUrl(text: string): string {
 
 async function request<Received, T>(url: string, parse: (body: Received) => T): Promise<T> {
   let response: Response;
+  let text: string;
   try {
     response = await (takeEarlyResponse(url) ??
       fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) }));
+    // The connection can also break in the middle of an answer.
+    text = await response.text();
   } catch (error) {
     throw error instanceof DOMException && error.name === 'TimeoutError'
       ? new MarketError('timeout', 'The server took too long to answer.')
@@ -149,7 +153,7 @@ async function request<Received, T>(url: string, parse: (body: Received) => T): 
 
   let problem: ErrorResponse['error'] | undefined;
   try {
-    const body = await response.json();
+    const body = JSON.parse(text);
     if (response.ok) return parse(body);
     problem = (body as ErrorResponse).error;
   } catch {
