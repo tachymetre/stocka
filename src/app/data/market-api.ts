@@ -50,6 +50,8 @@ declare global {
       /** The same answer, as soon as it is complete. */
       readonly arrived?: Answer;
     };
+    /** The same for the stocks on the start page. Its lines are read as they come. */
+    earlyList?: { readonly url: string; readonly answer: Promise<Response> };
   }
 }
 
@@ -120,7 +122,8 @@ export class MarketApi {
     onLine: (line: OverviewLine) => void,
   ): Promise<void> {
     const url = `/api/overview?symbols=${encodeURIComponent(symbols.join(','))}`;
-    const { ok, body } = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const signal = AbortSignal.timeout(TIMEOUT_MS);
+    const { ok, body } = await (takeEarlyList(url) ?? fetch(url, { signal }));
     if (ok && body) await readLines(body, (line) => onLine(JSON.parse(line)));
   }
 
@@ -227,6 +230,13 @@ async function readLines(
     rest = lines.pop()!;
     lines.forEach(onLine);
   }
+}
+
+function takeEarlyList(url: string): Promise<Response> | null {
+  const early = window.earlyList;
+  // It can only be read once, and nobody else will want another list.
+  delete window.earlyList;
+  return early?.url === url ? early.answer : null;
 }
 
 function takeEarlyAnswer(url: string): Promise<Answer> | null {
