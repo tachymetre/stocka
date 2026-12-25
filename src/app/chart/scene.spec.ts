@@ -94,6 +94,36 @@ describe('createScene', () => {
     expect(scene.high).toBeGreaterThan(scene.low);
   });
 
+  describe('with indicators', () => {
+    const rising = (i: number) => ({ close: 100 + i, high: 101 + i, low: 99 + i, volume: 10 });
+    const average = (value: number) => ({ symbol: 'MA 50', color: 1, close: Float64Array.from(times, () => value) });
+    const strength = Float64Array.from(times, () => 50);
+
+    it('makes room for an average that is far away from the price', () => {
+      for (const style of ['line', 'candles'] as const) {
+        const scene = sceneOf(rising, { averages: [average(60)] }, { style });
+        expect(scene.lines.map(({ symbol }) => symbol)).toEqual(['AAPL', 'MA 50']);
+        expect(scene.inPercent).toBe(false);
+        expect(scene.low).toBeLessThan(60);
+        expect(scene.high).toBeGreaterThan(style === 'candles' ? 117 : 116);
+      }
+    });
+
+    it('ignores an average that has not begun yet', () => {
+      expect(sceneOf(rising, { averages: [average(NaN)] })).toMatchObject({ low: sceneOf(rising).low });
+    });
+
+    it('puts the relative strength below everything else', () => {
+      const without = sceneOf(rising);
+      const scene = sceneOf(rising, { strength });
+      expect(without.strengthTop).toBe(without.strengthBottom);
+      expect(scene.priceBottom).toBeLessThan(scene.volumeTop);
+      expect(scene.volumeBottom).toBeLessThan(scene.strengthTop);
+      expect(scene.strengthTop).toBeLessThan(scene.strengthBottom);
+      expect(scene.strengthBottom).toBe(without.volumeBottom);
+    });
+  });
+
   describe('comparing', () => {
     const rising = (i: number) => ({ close: 100 + i, volume: 10 });
     const doubling = times.map((_, i) => 3_000 * (1 + i / 16));

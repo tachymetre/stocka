@@ -32,6 +32,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectNoViolations(page);
     });
 
+    test('indicators and their menu', async ({ page, stocka }) => {
+      await stocka.open('/?symbol=AAPL');
+      await stocka.expectQuote('Apple Inc.', '273.55');
+      await stocka.showIndicators();
+      await stocka.button('Indicators').click();
+      await expect(page.getByLabel('Moving average (50)')).toBeVisible();
+      await expectNoViolations(page);
+    });
+
     test('suggestions', async ({ page, stocka }) => {
       await stocka.open();
       await stocka.field.fill('inc');

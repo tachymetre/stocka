@@ -17,6 +17,8 @@ const MIN_CANDLE_WIDTH = 4;
 const PRICE_TICK_GAP = 44;
 const TIME_TICK_GAP = 64;
 const TAG_HEIGHT = 18;
+/** Many traders call a stock oversold below the first, and overbought above the second. */
+const STRENGTH_LEVELS = [30, 70];
 
 export interface Cursor {
   readonly index: number;
@@ -40,7 +42,7 @@ export function setFont(context: Context, fontFamily: string, ratio: number): vo
 }
 
 export function drawPlot(context: Context, scene: Scene, axis: TimeAxis): void {
-  const { theme, width, height, plotWidth, volumeTop, volumeBottom, ratio } = scene;
+  const { theme, width, height, plotWidth, volumeTop, volumeBottom, strengthBottom, ratio } = scene;
   const hasVolume = volumeTop < volumeBottom;
   context.fillStyle = theme.surface;
   context.fillRect(0, 0, width, height);
@@ -52,33 +54,42 @@ export function drawPlot(context: Context, scene: Scene, axis: TimeAxis): void {
 
   context.save();
   context.beginPath();
-  context.rect(0, 0, plotWidth, volumeBottom);
+  context.rect(0, 0, plotWidth, strengthBottom);
   context.clip();
   if (hasVolume) drawVolume(context, scene);
   if (scene.style === 'candles') drawCandles(context, scene);
-  // The main stock comes last, on top of the others.
-  else for (const line of scene.lines.toReversed()) drawLine(context, scene, line);
+  // The main stock comes last, on top of the others, unless it has been drawn already.
+  for (const line of linesOf(scene).reverse()) drawLine(context, scene, line);
   drawReference(context, scene);
+  drawStrength(context, scene);
   context.restore();
 
   if (hasVolume) drawVolumeLabel(context, scene);
+  if (scene.data.strength) drawStrengthLabels(context, scene);
   for (const { y, text, color } of tags) {
     drawTag(context, scene, y, text, theme.lines[color].color, theme.lines[color].text);
   }
 }
 
-/** The latest price or, when comparing, the name of every stock where its line ends. */
+/** Everything that is drawn as a line. Candles take the place of the first one. */
+function linesOf({ style, lines }: Scene): PlotLine[] {
+  return lines.slice(style === 'candles' ? 1 : 0);
+}
+
+/** The latest price, and the names of all other lines where they end. */
 function tagsOf(scene: Scene): Tag[] {
   const { data, view, ratio, priceBottom, inPercent, lines } = scene;
   const count = data.bars.close.length;
-  if (!inPercent) {
-    const price = data.bars.close[count - 1];
-    const isVisible = count > 0 && count - 1 < view.to;
-    return isVisible ? [{ y: yOf(scene, price), text: formatPrice(price, data.decimals), color: 0 }] : [];
-  }
   const last = visibleBars(view, count).end - 1;
   const tags = lines
-    .map((line) => ({ y: yOf(scene, valueOf(line, last)), text: line.symbol, color: line.color }))
+    .map((line) => {
+      const isPrice = line.color === 0 && !inPercent;
+      // In an older part of the history, the price at the edge is not the latest.
+      const y = isPrice && last < count - 1 ? NaN : yOf(scene, valueOf(line, last));
+      const text = isPrice ? formatPrice(line.close[last] ?? 0, data.decimals) : line.symbol;
+      return { y, text, color: line.color };
+    })
+    .filter(({ y }) => !Number.isNaN(y))
     .sort((a, b) => a.y - b.y);
   const height = TAG_HEIGHT * ratio;
   const places = spreadOut(tags.map(({ y }) => y), height + ratio, height / 2, priceBottom - height / 2);
@@ -86,7 +97,7 @@ function tagsOf(scene: Scene): Tag[] {
 }
 
 function drawGrid(context: Context, scene: Scene, axis: TimeAxis, tags: readonly Tag[]): void {
-  const { theme, ratio, plotWidth, priceBottom, volumeBottom, low, high, height } = scene;
+  const { theme, ratio, plotWidth, priceBottom, volumeBottom, strengthBottom, low, high, height } = scene;
   const line = Math.max(1, Math.floor(ratio));
   const labelX = plotWidth + LABEL_GAP * ratio;
 
@@ -98,9 +109,9 @@ function drawGrid(context: Context, scene: Scene, axis: TimeAxis, tags: readonly
     context.fillRect(0, Math.round(yOf(scene, value)), plotWidth, line);
   }
   for (const { index } of times) {
-    context.fillRect(Math.round(xOf(scene, index)), 0, line, volumeBottom);
+    context.fillRect(Math.round(xOf(scene, index)), 0, line, strengthBottom);
   }
-  context.fillRect(0, volumeBottom, plotWidth, line);
+  for (const bottom of [volumeBottom, strengthBottom]) context.fillRect(0, bottom, plotWidth, line);
 
   context.fillStyle = theme.muted;
   context.textAlign = 'left';
@@ -113,7 +124,7 @@ function drawGrid(context: Context, scene: Scene, axis: TimeAxis, tags: readonly
     }
   }
   context.textAlign = 'center';
-  const labelY = (volumeBottom + height) / 2;
+  const labelY = (strengthBottom + height) / 2;
   for (const { index, label, major } of times) {
     const x = xOf(scene, index);
     if (x < 20 * ratio || x > plotWidth) continue;
@@ -127,38 +138,78 @@ function formatValue({ inPercent }: Scene, value: number, decimals: number): str
 }
 
 function drawLine(context: Context, scene: Scene, { close, color, factor, shift }: PlotLine): void {
-  const { theme, ratio, view, barWidth, priceBottom, high, low } = scene;
-  // One bar more on both sides, so that the line runs off the edges.
-  let from = Math.max(0, Math.floor(view.from) - 1);
-  const to = Math.min(close.length, Math.ceil(view.to) + 1);
-  // A younger stock starts later.
-  while (from < to && Number.isNaN(close[from])) from++;
-  if (from >= to) return;
-  if (visible.length < to - from) visible = new Int32Array(to - from);
-  const count = decimate(close, from, to, bucketSize(barWidth, 1), visible);
-
-  // Written out instead of calling xOf and yOf: this is the hot loop.
-  const left = (0.5 - view.from) * barWidth;
+  const { theme, priceBottom, high, low } = scene;
   const pixelsPerValue = priceBottom / (high - low);
-  const top = (high - shift) * pixelsPerValue;
-  const pixelsPerPrice = factor * pixelsPerValue;
-  const line = new Path2D();
-  for (let k = 0; k < count; k++) {
-    const i = visible[k];
-    line.lineTo(left + i * barWidth, top - close[i] * pixelsPerPrice);
-  }
+  const line = trace(scene, close, (high - shift) * pixelsPerValue, factor * pixelsPerValue);
+  if (!line) return;
 
-  if (!scene.inPercent) {
-    const area = new Path2D(line);
-    area.lineTo(left + visible[count - 1] * barWidth, priceBottom);
-    area.lineTo(left + visible[0] * barWidth, priceBottom);
+  if (color === 0 && !scene.inPercent) {
+    const area = new Path2D(line.path);
+    area.lineTo(line.right, priceBottom);
+    area.lineTo(line.left, priceBottom);
     context.fillStyle = theme.area;
     context.fill(area);
   }
+  strokeLine(context, scene, line.path, color);
+}
+
+/** The visible part of a line from its first to its last value, or null when it has none there. */
+function trace(
+  { view, barWidth }: Scene,
+  values: Float64Array,
+  zeroAt: number,
+  pixelsPerValue: number,
+): { path: Path2D; left: number; right: number } | null {
+  // One bar more on both sides, so that the line runs off the edges.
+  let from = Math.max(0, Math.floor(view.from) - 1);
+  const to = Math.min(values.length, Math.ceil(view.to) + 1);
+  // Younger stocks and averages start later.
+  while (from < to && Number.isNaN(values[from])) from++;
+  if (from >= to) return null;
+  if (visible.length < to - from) visible = new Int32Array(to - from);
+  const count = decimate(values, from, to, bucketSize(barWidth, 1), visible);
+
+  // Written out instead of calling xOf and yOf: this is the hot loop.
+  const start = (0.5 - view.from) * barWidth;
+  const path = new Path2D();
+  for (let k = 0; k < count; k++) {
+    const i = visible[k];
+    path.lineTo(start + i * barWidth, zeroAt - values[i] * pixelsPerValue);
+  }
+  return {
+    path,
+    left: start + visible[0] * barWidth,
+    right: start + visible[count - 1] * barWidth,
+  };
+}
+
+function strokeLine(context: Context, { theme, ratio }: Scene, path: Path2D, color: number): void {
   context.strokeStyle = theme.lines[color].color;
   context.lineWidth = LINE_WIDTH * ratio;
   context.lineJoin = 'bevel';
-  context.stroke(line);
+  context.stroke(path);
+}
+
+function drawStrength(context: Context, scene: Scene): void {
+  const { strengthTop, strengthBottom, data } = scene;
+  if (!data.strength) return;
+  for (const level of STRENGTH_LEVELS) drawDashes(context, scene, yOfStrength(scene, level));
+  const line = trace(scene, data.strength, strengthBottom, (strengthBottom - strengthTop) / 100);
+  if (line) strokeLine(context, scene, line.path, 0);
+}
+
+function drawStrengthLabels(context: Context, scene: Scene): void {
+  const { theme, ratio, plotWidth, strengthTop } = scene;
+  context.fillStyle = theme.muted;
+  context.textAlign = 'left';
+  for (const level of STRENGTH_LEVELS) {
+    context.fillText(String(level), plotWidth + LABEL_GAP * ratio, yOfStrength(scene, level));
+  }
+  context.fillText('RSI 14', LABEL_GAP * ratio, strengthTop + FONT_SIZE * ratio);
+}
+
+function yOfStrength({ strengthTop, strengthBottom }: Scene, value: number): number {
+  return strengthBottom - (value / 100) * (strengthBottom - strengthTop);
 }
 
 /** Rising bars are hollow and falling ones solid, so that the colour is not the only difference. */
@@ -262,6 +313,13 @@ function drawReference(context: Context, scene: Scene): void {
   context.fillStyle = theme.muted;
   context.textAlign = 'left';
   context.fillText(`Previous close ${formatPrice(reference, decimals)}`, LABEL_GAP * ratio, labelY);
+  drawDashes(context, scene, yOf(scene, reference));
+}
+
+/** A level to compare with, across the whole chart. */
+function drawDashes(context: Context, { theme, ratio, plotWidth }: Scene, height: number): void {
+  const line = Math.max(1, Math.floor(ratio));
+  const y = Math.round(height) + line / 2;
   context.strokeStyle = theme.muted;
   context.lineWidth = line;
   context.setLineDash([4 * ratio, 4 * ratio]);
@@ -293,48 +351,62 @@ function drawTag(
 
 /** The crosshair has a canvas of its own, so that moving it never redraws the chart. */
 export function drawCursor(context: Context, scene: Scene, cursor: Cursor | null): void {
-  const { theme, ratio, width, height, plotWidth, priceBottom, volumeBottom, data } = scene;
+  const { theme, ratio, width, height, plotWidth, priceBottom, strengthTop, strengthBottom, data } = scene;
   context.clearRect(0, 0, width, height);
   if (!cursor) return;
 
-  const dots = scene.lines.map((line) => ({ line, y: yOf(scene, valueOf(line, cursor.index)) }));
+  const { index } = cursor;
   const line = Math.max(1, Math.floor(ratio));
-  const x = xOf(scene, cursor.index);
-  const y = cursor.y ?? dots[0]?.y ?? Infinity;
+  const x = xOf(scene, index);
+  const y = cursor.y ?? (scene.lines.length > 0 ? yOf(scene, valueOf(scene.lines[0], index)) : Infinity);
   setFont(context, theme.fontFamily, ratio);
   context.textBaseline = 'middle';
 
   context.fillStyle = theme.muted;
-  if (x >= 0 && x <= plotWidth) context.fillRect(Math.round(x - line / 2), 0, line, volumeBottom);
+  const isVisible = x >= 0 && x <= plotWidth;
+  if (isVisible) context.fillRect(Math.round(x - line / 2), 0, line, strengthBottom);
+  let label = '';
   if (y <= priceBottom) {
+    label = formatValue(scene, valueAt(scene, y), scene.inPercent ? 2 : data.decimals);
+  } else if (y >= strengthTop && y <= strengthBottom && data.strength) {
+    label = ((100 * (strengthBottom - y)) / (strengthBottom - strengthTop)).toFixed(1);
+  }
+  if (label) {
     context.fillRect(0, Math.round(y - line / 2), plotWidth, line);
-    const decimals = scene.inPercent ? 2 : data.decimals;
-    drawTag(context, scene, y, formatValue(scene, valueAt(scene, y), decimals), theme.ink, theme.surface);
+    drawTag(context, scene, y, label, theme.ink, theme.surface);
   }
 
-  if (scene.style === 'line' && x >= 0 && x <= plotWidth) {
-    for (const { line, y } of dots.reverse()) {
-      if (Number.isNaN(y)) continue;
-      context.beginPath();
-      context.arc(x, y, 4.5 * ratio, 0, 2 * Math.PI);
-      context.fillStyle = theme.lines[line.color].color;
-      context.fill();
-      context.strokeStyle = theme.surface;
-      context.lineWidth = 2 * ratio;
-      context.stroke();
+  if (isVisible) {
+    for (const plotLine of linesOf(scene).reverse()) {
+      drawDot(context, scene, x, yOf(scene, valueOf(plotLine, index)), plotLine.color);
     }
+    if (data.strength) drawDot(context, scene, x, yOfStrength(scene, data.strength[index]), 0);
   }
+  drawTimeTag(context, scene, x, formatBarTime(data.bars.time[index], data.intraday));
+}
 
-  const label = formatBarTime(data.bars.time[cursor.index], data.intraday);
+function drawDot(context: Context, { theme, ratio }: Scene, x: number, y: number, color: number): void {
+  if (Number.isNaN(y)) return;
+  context.beginPath();
+  context.arc(x, y, 4.5 * ratio, 0, 2 * Math.PI);
+  context.fillStyle = theme.lines[color].color;
+  context.fill();
+  context.strokeStyle = theme.surface;
+  context.lineWidth = 2 * ratio;
+  context.stroke();
+}
+
+function drawTimeTag(context: Context, scene: Scene, x: number, label: string): void {
+  const { theme, ratio, plotWidth, strengthBottom } = scene;
   const labelWidth = context.measureText(label).width + 2 * LABEL_GAP * ratio;
   const labelX = Math.min(Math.max(x - labelWidth / 2, 0), plotWidth - labelWidth);
   context.fillStyle = theme.ink;
   context.beginPath();
-  context.roundRect(labelX, volumeBottom + 4 * ratio, labelWidth, TAG_HEIGHT * ratio, 3 * ratio);
+  context.roundRect(labelX, strengthBottom + 4 * ratio, labelWidth, TAG_HEIGHT * ratio, 3 * ratio);
   context.fill();
   context.fillStyle = theme.surface;
   context.textAlign = 'center';
-  context.fillText(label, labelX + labelWidth / 2, volumeBottom + (4 + TAG_HEIGHT / 2) * ratio);
+  context.fillText(label, labelX + labelWidth / 2, strengthBottom + (4 + TAG_HEIGHT / 2) * ratio);
 }
 
 /** The whole history in a narrow strip. */

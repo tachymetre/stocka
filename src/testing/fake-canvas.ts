@@ -209,6 +209,6 @@ export const COLORS = {
   up: 'up',
   down: 'down',
   volume: 'volume',
-  lines: ['accent', 'line 1', 'line 2', 'line 3'].map((color) => ({ color, text: `on ${color}` })),
+  lines: ['accent', 'line 1', 'line 2', 'line 3', 'line 4'].map((color) => ({ color, text: `on ${color}` })),
   fontFamily: 'sans-serif',
 };

@@ -56,6 +56,17 @@ export class Stocka {
     await this.compare.press('Enter');
   }
 
+  /** Turns on indicators in their menu, or all of them, and closes it again. */
+  async showIndicators(...names: string[]): Promise<void> {
+    await this.button('Indicators').click();
+    const boxes = this.page.getByRole('group', { name: 'Indicators' }).getByRole('checkbox');
+    for (const box of names.length > 0 ? names.map((name) => this.page.getByLabel(name)) : await boxes.all()) {
+      await box.check();
+    }
+    await this.page.keyboard.press('Escape');
+    await expect(boxes.first()).toBeHidden();
+  }
+
   /** Waits for a stock and for everything that belongs to it. */
   async expectQuote(name: string, price: string): Promise<void> {
     await expect(this.heading).toHaveText(name);

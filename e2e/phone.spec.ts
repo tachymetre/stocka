@@ -60,6 +60,21 @@ test('four stocks with long names fit on a narrow screen', async ({ page, stocka
   expect(await overflow(page)).toBe(0);
 });
 
+test('the menu with the indicators opens next to its button', async ({ page, stocka }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await stocka.open('/?symbol=AAPL');
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  await stocka.button('Indicators').tap();
+  const button = (await stocka.button('Indicators').boundingBox())!;
+  const menu = (await page.getByRole('group', { name: 'Indicators' }).boundingBox())!;
+  expect(menu.y - (button.y + button.height)).toBeCloseTo(4, 0);
+  expect(menu.x).toBeGreaterThanOrEqual(0);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(320);
+  await page.getByText('Relative strength (14)').tap();
+  await expect(stocka.value('RSI 14')).toHaveText(/\d+\.\d/);
+  expect(await overflow(page)).toBe(0);
+});
+
 test('buttons are large enough for a finger', async ({ page, stocka }) => {
   await stocka.open('/?symbol=AAPL&compare=MSFT+GOOG');
   await stocka.expectQuote('Apple Inc.', '273.55');

@@ -7,6 +7,7 @@ import {
   weekdays,
 } from '../../testing/sample-bars';
 import type { ChartData } from '../chart/chart-data';
+import { withIndicators } from '../chart/indicators';
 import type { Excerpt } from '../chart/price-chart';
 import type { Viewport } from '../chart/viewport';
 import { HistoryTable } from './history-table';
@@ -143,6 +144,19 @@ describe('HistoryTable', () => {
     expect(lines[0]).toBe('"date","open","high","low","close","volume","MSFT","NEW"');
     expect(lines[1]).toBe(`"2026-12-23",220.08,220.08,220.08,220.08,13008,220.08,${COUNT - 1}`);
     expect(lines[3]).toMatch(/^"2026-12-21",.*,220.06,$/);
+  });
+
+  it('saves the indicators in the chart', async () => {
+    const files = catchDownloads();
+    const chart = withIndicators(history, new Set(['ma50', 'rsi']));
+    const page = render(HistoryTable, { excerpt: excerpt(chart, { from: 47, to: 50 }) });
+    find(page, 'button', 'Download CSV').click();
+    expect(files[0].name).toMatch(/^AAPL_history_/);
+    const lines = (await files[0].text).split('\r\n');
+    expect(lines[0]).toBe('"date","open","high","low","close","volume","MA 50","RSI 14"');
+    // Without the noise in the last digits that comes from adding up 50 prices.
+    expect(lines[1]).toMatch(/,100\.245,100$/);
+    expect(lines[2]).toMatch(/,,100$/);
   });
 
   it('saves intraday bars with their time', async () => {

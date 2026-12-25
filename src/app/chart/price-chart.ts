@@ -26,6 +26,8 @@ import {
 } from '../shared/format';
 import type { ChartData, ChartStyle } from './chart-data';
 import { ChartEngine } from './chart-engine';
+import { INDICATORS, withIndicators } from './indicators';
+import type { Indicator } from './indicators';
 import { changeAt, changeUntil, describeOthers, summarizeRange } from './summary';
 import type { RangeSummary } from './summary';
 import { TIME_FRAMES } from './time-frame';
@@ -52,13 +54,15 @@ const NO_DATA: ChartData = {
   reference: null,
   previousClose: null,
   compared: [],
+  averages: [],
+  strength: null,
 };
 
 interface Reading {
   readonly label: string;
   readonly value: string;
   readonly change?: number;
-  /** Position in the list of line colours, when this is about one of several stocks. */
+  /** Position in the list of line colours, when this is about one of several lines. */
   readonly color?: number;
 }
 
@@ -105,10 +109,27 @@ interface Reading {
         <button type="button" aria-label="Zoom in" (click)="zoom('in')">+</button>
         <button type="button" (click)="zoom('reset')">Reset</button>
       </div>
+      <button type="button" popovertarget="indicators" [disabled]="isComparing()">Indicators</button>
+      <div id="indicators" popover role="group" aria-label="Indicators">
+        @for (indicator of indicators; track indicator.id) {
+          <label>
+            <input
+              type="checkbox"
+              [checked]="chosen().has(indicator.id)"
+              (change)="toggle(indicator.id)"
+            />
+            {{ indicator.name }}
+          </label>
+        }
+      </div>
       <ng-content />
     </div>
 
-    <dl class="chart-readout" [class.comparing]="isComparing()">
+    <dl
+      class="chart-readout"
+      [class.comparing]="isComparing()"
+      [class.more]="chosen().size > 0 && !isComparing()"
+    >
       @for (reading of readings(); track $index) {
         <div>
           <dt>
@@ -120,7 +141,7 @@ interface Reading {
           <dd [class.up]="(reading.change ?? 0) > 0" [class.down]="(reading.change ?? 0) < 0">
             {{ reading.value }}
           </dd>
-          @if (reading.color) {
+          @if (reading.color && isComparing()) {
             <dd>
               <button
                 type="button"
@@ -138,6 +159,7 @@ interface Reading {
     <div class="chart-area">
       <div
         class="chart-plot"
+        [class.taller]="calculated()?.data?.strength"
         tabindex="0"
         role="slider"
         aria-describedby="chart-help"
@@ -186,11 +208,20 @@ export class PriceChart {
   readonly drawn = output<number>();
 
   protected readonly timeFrames = TIME_FRAMES;
+  protected readonly indicators = INDICATORS;
+  protected readonly chosen = signal<ReadonlySet<Indicator>>(new Set());
   protected readonly style = signal<ChartStyle>('line');
   protected readonly view = signal(NO_VIEW);
   protected readonly cursor = signal<number | null>(null);
   protected readonly barCount = computed(() => this.chart()?.data.bars.close.length ?? 0);
 
+  /** The chart together with everything that is calculated from it. */
+  protected readonly calculated = computed(() => {
+    const chart = this.chart();
+    if (!chart) return null;
+    const data = withIndicators(chart.data, this.chosen());
+    return data === chart.data ? chart : { ...chart, data };
+  });
   protected readonly isComparing = computed(() => !!this.chart()?.data.compared.length);
   /** Several stocks can only be compared as lines. The choice comes back when they are gone. */
   protected readonly shownStyle = computed(() => (this.isComparing() ? 'line' : this.style()));
@@ -200,7 +231,7 @@ export class PriceChart {
 
   /** The bar under the crosshair, or else a summary of everything that is visible. */
   protected readonly readings = computed<Reading[]>(() => {
-    const data = this.chart()?.data;
+    const data = this.calculated()?.data;
     const cursor = this.cursor();
     if (!data) return [{ label: 'Range', value: this.error() ? '–' : '…' }];
     const { bars, decimals, intraday, compared } = data;
@@ -212,7 +243,9 @@ export class PriceChart {
     const when = isPointing
       ? { label: intraday ? 'Time' : 'Date', value: formatBarTime(bars.time[cursor], intraday) }
       : { label: 'Range', value: formatRange(range, intraday) };
-    if (compared.length > 0) return [when, ...compareLines(data, this.view(), cursor)];
+    const until = isPointing ? cursor : visibleBars(this.view(), bars.close.length).end - 1;
+    if (compared.length > 0) return [when, ...compareLines(data, this.view(), until)];
+    const indicators = readIndicators(data, until);
 
     if (isPointing) {
       const change = changeAt(data, cursor);
@@ -224,6 +257,7 @@ export class PriceChart {
         { label: 'Close', value: price(bars.close[cursor]) },
         { label: 'Change', value: signed(change), change: change ?? 0 },
         { label: 'Volume', value: formatCompact(bars.volume[cursor]) },
+        ...indicators,
       ];
     }
 
@@ -232,6 +266,7 @@ export class PriceChart {
       { label: 'High', value: price(range.high) },
       { label: 'Low', value: price(range.low) },
       { label: 'Change', value: signed(range.change), change: range.change ?? 0 },
+      ...indicators,
     ];
   });
 
@@ -249,7 +284,7 @@ export class PriceChart {
   constructor() {
     afterRenderEffect({
       write: () => {
-        const chart = this.chart();
+        const chart = this.calculated();
         untracked(() => this.#show(chart));
       },
     });
@@ -262,6 +297,14 @@ export class PriceChart {
   protected setStyle(style: ChartStyle): void {
     this.style.set(style);
     this.#engine?.setStyle(style);
+  }
+
+  protected toggle(indicator: Indicator): void {
+    this.chosen.update((before) => {
+      const chosen = new Set(before);
+      if (!chosen.delete(indicator)) chosen.add(indicator);
+      return chosen;
+    });
   }
 
   protected zoom(action: 'in' | 'out' | 'reset'): void {
@@ -313,10 +356,21 @@ function formatRange({ from, to }: RangeSummary, intraday: boolean): string {
     : `${formatDate(from)} – ${formatDate(to)}`;
 }
 
-/** The change of every stock, from the left edge to the crosshair or else to the right edge. */
-function compareLines(data: ChartData, view: Viewport, cursor: number | null): Reading[] {
+/** The averages and the relative strength at a bar. */
+function readIndicators({ averages, strength, decimals }: ChartData, index: number): Reading[] {
+  const readings: Reading[] = averages.map(({ symbol, color, close }) => ({
+    label: symbol,
+    value: Number.isNaN(close[index]) ? '–' : formatPrice(close[index], decimals),
+    color,
+  }));
+  if (!strength) return readings;
+  const value = Number.isNaN(strength[index]) ? '–' : strength[index].toFixed(1);
+  return [...readings, { label: 'RSI 14', value }];
+}
+
+/** The change of every stock from the left edge of the chart to a bar. */
+function compareLines(data: ChartData, view: Viewport, until: number): Reading[] {
   const { symbol, bars, reference, compared } = data;
-  const until = cursor ?? visibleBars(view, bars.close.length).end - 1;
   const main = { symbol, color: 0, close: bars.close, reference, problem: null };
   return [main, ...compared].map(({ symbol, color, close, reference, problem }) => {
     const change = close && changeUntil(until, { close, reference }, view);
