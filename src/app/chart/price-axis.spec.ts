@@ -73,6 +73,8 @@ describe('logTicks', () => {
     ['one year', -39, 33, 10, '-30 -20 -10 0 10 20'],
     ['one day', -0.8, 3.8, 10, '-0.5 0 0.5 1.0 1.5 2.0 2.5 3.0 3.5'],
     ['a crash', -99.75, 12, 10, '-99.6 -99 -98 -96 -90 -80 -60 0'],
+    // Funds that bet on fear lose this much over the years. All labels below would say -100%.
+    ['a loss of almost everything', -99.9999999, 7_000, 10, '-99.99 -99.8 -96 0 2000'],
   ])('measures percentages from a loss of everything, and always has a zero: %s', (_, low, high, maxTicks, expected) => {
     expect(labels(logTicks(low, high, maxTicks, -100))).toBe(expected);
   });

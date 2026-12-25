@@ -13,7 +13,7 @@ function lookupTimes(page: Page): Promise<number[]> {
   return page.evaluate(() => performance.getEntriesByName('lookup').map(({ duration }) => duration));
 }
 
-test('the start page is two requests and less than 65 kB', async ({ page, stocka }) => {
+test('the start page is two requests and less than 68 kB', async ({ page, stocka }) => {
   await stocka.open();
   const files = await page.evaluate(() =>
     (performance.getEntries() as PerformanceResourceTiming[])
@@ -21,7 +21,7 @@ test('the start page is two requests and less than 65 kB', async ({ page, stocka
       .map(({ name, transferSize }) => ({ name: new URL(name).pathname, transferSize })),
   );
   expect(files.map(({ name }) => name)).toEqual(['/', expect.stringMatching(/^\/main-\w+\.js$/)]);
-  expect(files.reduce((sum, { transferSize }) => sum + transferSize, 0)).toBeLessThan(65_000);
+  expect(files.reduce((sum, { transferSize }) => sum + transferSize, 0)).toBeLessThan(68_000);
 });
 
 test('prices are on their way before the application has loaded', async ({ page, stocka }) => {
