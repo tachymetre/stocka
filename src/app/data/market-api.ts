@@ -4,6 +4,7 @@ import type {
   Dataset,
   ErrorCode,
   ErrorResponse,
+  OverviewLine,
   Quote,
   QuoteDetails,
   SearchMatch,
@@ -27,6 +28,13 @@ export class MarketError extends Error {
   }
 }
 
+/** In places where there is only room for a word or two. Only what failed can work next time. */
+export type Problem = 'no prices' | 'failed';
+
+export function describeProblem(code: MarketError['code']): Problem {
+  return code === 'not_found' || code === 'bad_request' ? 'no prices' : 'failed';
+}
+
 /** What the server sent, before anyone has looked at it. */
 interface Answer {
   readonly ok: boolean;
@@ -42,6 +50,8 @@ declare global {
       /** The same answer, as soon as it is complete. */
       readonly arrived?: Answer;
     };
+    /** The same for the stocks on the start page. Its lines are read as they come. */
+    earlyList?: { readonly url: string; readonly answer: Promise<Response> };
   }
 }
 
@@ -104,6 +114,14 @@ export class MarketApi {
 
   peekSearch(text: string): readonly SearchMatch[] | undefined {
     return this.#peek(searchUrl(text));
+  }
+
+  /** Hands on a line for each of these stocks, as soon as it is there. */
+  async overviews(symbols: readonly string[], onLine: (line: OverviewLine) => void): Promise<void> {
+    const url = `/api/overview?symbols=${encodeURIComponent(symbols.join(','))}`;
+    const signal = AbortSignal.timeout(TIMEOUT_MS);
+    const { ok, body } = await (takeEarlyList(url) ?? fetch(url, { signal }));
+    if (ok && body) await readLines(body, (line) => onLine(JSON.parse(line)));
   }
 
   /** Gets a chart ready because it will probably be wanted next. */
@@ -193,6 +211,29 @@ function read<Received, T>({ ok, text }: Answer, parse: (body: Received) => T): 
     problem?.code ?? 'upstream',
     problem?.message ?? 'The server sent an answer that makes no sense.',
   );
+}
+
+/** The pieces of a stream end anywhere, even in the middle of a character. */
+async function readLines(
+  body: ReadableStream<Uint8Array<ArrayBuffer>>,
+  onLine: (line: string) => void,
+): Promise<void> {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const lines = (rest + value).split('\n');
+    rest = lines.pop()!;
+    lines.forEach(onLine);
+  }
+}
+
+function takeEarlyList(url: string): Promise<Response> | null {
+  const early = window.earlyList;
+  // It can only be read once, and nobody else will want another list.
+  delete window.earlyList;
+  return early?.url === url ? early.answer : null;
 }
 
 function takeEarlyAnswer(url: string): Promise<Answer> | null {

@@ -1,6 +1,7 @@
 import { SYMBOL_PATTERN, normalizeSymbol } from '../shared/api.ts';
-import type { Dataset } from '../shared/api.ts';
+import type { Dataset, Overview } from '../shared/api.ts';
 import { ApiError } from './errors.ts';
+import { toOverview } from './overview.ts';
 import { Payload } from './payload.ts';
 import { SwrCache } from './swr-cache.ts';
 import type { CachePolicy, CacheState } from './swr-cache.ts';
@@ -27,6 +28,8 @@ export interface Answer {
 export class Market {
   readonly #yahoo: YahooClient;
   readonly #cache: SwrCache<Payload>;
+  /** Made together with the charts, and forgotten together with them. */
+  readonly #overviews = new WeakMap<Payload, Overview>();
 
   constructor(yahoo: YahooClient, cache = new SwrCache<Payload>(500)) {
     this.#yahoo = yahoo;
@@ -40,8 +43,16 @@ export class Market {
       if (chart.bars.t.length === 0 && dataset !== '1y') {
         throw new ApiError('not_found', 'Yahoo has no prices for this time frame.');
       }
-      return Payload.json(chart);
+      const payload = Payload.json(chart);
+      if (dataset === '1y') this.#overviews.set(payload, toOverview(symbol, chart));
+      return payload;
     });
+  }
+
+  /** A line for a list. Its chart stays in memory, ready for whoever clicks on it. */
+  async overview(symbol: string): Promise<Overview> {
+    const { value } = await this.chart(symbol, '1y');
+    return this.#overviews.get(value)!;
   }
 
   details(symbol: string): Promise<Answer> {

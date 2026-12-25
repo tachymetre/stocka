@@ -27,8 +27,8 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "205kB",
-                  "maximumError": "215kB"
+                  "maximumWarning": "212kB",
+                  "maximumError": "222kB"
                 }
               ],
               "outputHashing": "all"
@@ -59,7 +59,7 @@
         "test": {
           "builder": "@angular/build:unit-test",
           "options": {
-            "setupFiles": ["src/testing/setup.ts"]
+            "setupFiles": ["src/testing/setup.ts", "testing/setup-properties.ts"]
           }
         }
       }

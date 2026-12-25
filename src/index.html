@@ -22,6 +22,25 @@
         early.answer = load();
         early.answer.catch(() => {});
         window.earlyChart = early;
+      } else {
+        // The same examples in the same order as in watchlist-store.ts.
+        let symbols = 'AAPL,MSFT,GOOG,SPY,^GSPC,BTC-USD';
+        try {
+          const saved = localStorage.getItem('stocka-watchlist');
+          if (saved) {
+            // Nobody should see the examples flash by before their own list appears.
+            document.documentElement.dataset.view = 'watchlist';
+            symbols = JSON.parse(saved).map((stock) => stock.symbol).join(',');
+          }
+        } catch {
+          // This browser saves nothing, or the list is damaged. Then there are the examples.
+        }
+        if (symbols) {
+          const url = `/api/overview?symbols=${encodeURIComponent(symbols)}`;
+          const answer = fetch(url, { signal: AbortSignal.timeout(20000) });
+          answer.catch(() => {});
+          window.earlyList = { url, answer };
+        }
       }
     }
   </script>

@@ -2,6 +2,7 @@ import { Directive, computed, inject, input } from '@angular/core';
 import { DEFAULT_TIME_FRAME } from '../chart/time-frame';
 import { lookupUrl } from '../data/lookup';
 import { QuoteStore } from '../data/quote-store';
+import { isPlainClick } from '../shared/links';
 
 /**
  * A link to a stock: `<a appLookup="AAPL">`, or to several in one chart. It opens without loading
@@ -26,8 +27,7 @@ export class LookupLink {
   );
 
   protected open(event: MouseEvent): void {
-    // Leave "open in a new tab" and its relatives to the browser.
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!isPlainClick(event)) return;
     event.preventDefault();
     this.#store.lookUp(this.symbol(), undefined, this.compared());
   }

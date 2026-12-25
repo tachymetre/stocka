@@ -37,6 +37,27 @@ export interface ChartResponse {
   readonly offsets?: ClockOffsets;
 }
 
+/** One stock in a list: enough for a line with its price and a tiny chart. */
+export interface Overview {
+  /** As it was asked for. */
+  readonly symbol: string;
+  readonly currency: string;
+  readonly decimals: number;
+  readonly price: number;
+  readonly previousClose: number | null;
+  /** Prices of the past year, from 0 for the lowest to 100 for the highest. */
+  readonly trend: readonly number[];
+}
+
+/**
+ * The answer for a list has one line of JSON for each stock. They come in the order in which
+ * they are ready, so that no stock has to wait for another.
+ */
+export type OverviewLine = Overview | ({ readonly symbol: string } & ErrorResponse);
+
+/** So many stocks fit into one list. */
+export const MAX_OVERVIEWS = 30;
+
 /** Slower-moving figures from a second source. Every field can be missing for a given instrument. */
 export interface QuoteDetails {
   readonly bid: number | null;

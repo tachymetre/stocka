@@ -103,6 +103,12 @@ export class QuoteStore {
     void this.#show(lookup, startedAt);
   }
 
+  /** Back to the start page, without loading it again. */
+  goHome(): void {
+    this.#visit('/');
+    this.#close();
+  }
+
   /** Looks up what someone typed, in the time frame that is already selected. */
   lookUp(
     text: string,
@@ -117,7 +123,7 @@ export class QuoteStore {
       this.#correctAddress(lookup);
     } else {
       this.comparison.set(compared);
-      history.pushState(null, '', this.#addressOf(lookup));
+      this.#visit(this.#addressOf(lookup));
     }
     void this.#show(lookup);
   }
@@ -271,6 +277,12 @@ export class QuoteStore {
       (matches) => this.#lookup() === lookup && this.#alternatives.set(matches),
       () => {},
     );
+  }
+
+  /** Goes on to another page. Like after a click on any other link, it starts at its top. */
+  #visit(address: string): void {
+    history.pushState(null, '', address);
+    scrollTo(0, 0);
   }
 
   #close(): void {

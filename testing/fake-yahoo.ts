@@ -78,6 +78,7 @@ const INSTRUMENTS: readonly Instrument[] = [
   { ...NEW_YORK, symbol: 'AAPL', name: 'Apple Inc.', since: '1980-12-12', from: 0.128, to: 273.55, volume: 6e7, details: APPLE_DETAILS },
   { ...NEW_YORK, symbol: 'MSFT', name: 'Microsoft Corporation', since: '1986-03-13', from: 0.097, to: 486.21, volume: 2.4e7, missing: 'close of today', details: APPLE_DETAILS },
   { ...NEW_YORK, symbol: 'GOOG', name: 'Alphabet Inc.', since: '2004-08-19', from: 2.49, to: 311.04, volume: 2e7, details: APPLE_DETAILS },
+  { ...NEW_YORK, symbol: 'BRK-A', name: 'Berkshire Hathaway Inc.', since: '1980-03-17', from: 290, to: 753_450, volume: 500, details: APPLE_DETAILS },
   { ...NEW_YORK, symbol: 'BRK-B', name: 'Berkshire Hathaway Inc.', since: '1996-05-09', from: 22.2, to: 502.3, volume: 4e6, details: APPLE_DETAILS },
   { ...NEW_YORK, symbol: 'SPY', name: 'SPDR S&P 500 ETF', type: 'ETF', since: '1993-01-29', from: 43.94, to: 689.12, volume: 7e7, details: APPLE_DETAILS },
   // Listed ten trading days ago.
@@ -380,7 +381,7 @@ export function createFakeYahoo(): FakeYahoo {
     else if (symbol === 'E422') {
       json(response, 422, { chart: { result: null, error: { code: 'Unprocessable Entity', description: '1m data not available' } } });
     } else if (symbol === 'E429') json(response, 429, 'Too Many Requests', { 'retry-after': '1' });
-    else if (symbol === 'EHANG') return true;
+    else if (/^EHANG\d*$/.test(symbol)) return true;
     else if (symbol === 'ESTALL') response.writeHead(200).write('{"chart":{"result":[');
     else if (symbol === 'ECUT') response.writeHead(200).write('{"chart":', () => response.destroy());
     else if (symbol.startsWith('FLAKY') && !failedOnce.has(symbol)) {

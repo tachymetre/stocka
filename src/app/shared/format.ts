@@ -41,6 +41,11 @@ export function changeArrow(change: number): string {
   return change > 0 ? '▲' : change < 0 ? '▼' : '■';
 }
 
+/** `▲ 3.12%`, or a dash when nobody knows. */
+export function formatChange(change: number | null): string {
+  return change === null ? '–' : `${changeArrow(change)} ${formatPercent(change)}`;
+}
+
 // Times of bars and quotes are exchange wall-clock seconds, so only UTC getters are right here.
 
 export function formatDate(time: number): string {

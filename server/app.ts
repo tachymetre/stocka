@@ -1,6 +1,6 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
-import { DATASETS, SYMBOL_PATTERN, normalizeSymbol } from '../shared/api.ts';
-import type { Dataset, ErrorResponse } from '../shared/api.ts';
+import { DATASETS, MAX_OVERVIEWS, SYMBOL_PATTERN, normalizeSymbol } from '../shared/api.ts';
+import type { Dataset, ErrorResponse, OverviewLine } from '../shared/api.ts';
 import type { Asset } from './assets.ts';
 import { ApiError, HTTP_STATUS } from './errors.ts';
 import type { Answer, Market } from './market.ts';
@@ -11,6 +11,8 @@ const MAX_AGE = { chart: 15, details: 60, search: 3600 } as const;
 type Resource = keyof typeof MAX_AGE;
 
 const MAX_QUERY_LENGTH = 40;
+/** As many as a browser would ask a server for at the same time. */
+const PARALLEL_OVERVIEWS = 6;
 
 export function createApp(market: Market, assets: ReadonlyMap<string, Asset>): RequestListener {
   return (request, response) => {
@@ -34,6 +36,10 @@ async function handle(
 
   const url = URL.parse(request.url ?? '/', 'http://localhost');
   if (!url) throw new ApiError('bad_request', 'That is not a valid address.');
+  if (url.pathname === '/api/overview') {
+    await sendOverviews(request, response, market, parseSymbols(url));
+    return;
+  }
   if (url.pathname.startsWith('/api/')) {
     const startedAt = performance.now();
     const [resource, answer] = await query(url, market);
@@ -53,6 +59,35 @@ async function handle(
   response.end(assets.size === 0 ? 'Run "npm run build" first.' : 'Not found');
 }
 
+/** Writes a line for each stock as soon as it is ready. */
+async function sendOverviews(
+  request: IncomingMessage,
+  response: ServerResponse,
+  market: Market,
+  symbols: readonly string[],
+): Promise<void> {
+  response.writeHead(200, {
+    'content-type': 'application/x-ndjson',
+    'cache-control': 'no-store',
+  });
+  // All workers take their symbols from the same iterator, so each one gets the next.
+  const waiting = symbols.values();
+  const work = async () => {
+    for (const symbol of waiting) {
+      const line: OverviewLine = await market
+        .overview(symbol)
+        .catch((error: unknown) => ({ symbol, ...describe(error).body }));
+      // Nobody listens any more.
+      if (response.destroyed) return;
+      response.write(`${JSON.stringify(line)}\n`);
+    }
+  };
+  if (request.method !== 'HEAD') {
+    await Promise.all(Array.from({ length: PARALLEL_OVERVIEWS }, work));
+  }
+  response.end();
+}
+
 async function query(url: URL, market: Market): Promise<[Resource, Answer]> {
   const [, , resource, symbol, ...rest] = url.pathname.split('/');
   if (rest.length === 0) {
@@ -66,6 +101,18 @@ async function query(url: URL, market: Market): Promise<[Resource, Answer]> {
     }
   }
   throw new ApiError('not_found', 'There is no such endpoint.');
+}
+
+function parseSymbols(url: URL): string[] {
+  const list = (url.searchParams.get('symbols') ?? '').split(',').map(normalizeSymbol);
+  const symbols = [...new Set(list.filter(Boolean))];
+  if (symbols.length === 0 || symbols.length > MAX_OVERVIEWS) {
+    throw new ApiError('bad_request', `Ask for 1 to ${MAX_OVERVIEWS} symbols.`);
+  }
+  if (!symbols.every((symbol) => SYMBOL_PATTERN.test(symbol))) {
+    throw new ApiError('bad_request', 'That is not a valid ticker symbol.');
+  }
+  return symbols;
 }
 
 function parseSymbol(segment = ''): string {
@@ -107,13 +154,17 @@ async function sendError(
     response.destroy();
     return;
   }
-  const known = error instanceof ApiError;
-  if (!known) console.error(error);
-  const body: ErrorResponse = {
-    error: known
-      ? { code: error.code, message: error.message }
-      : { code: 'upstream', message: 'Something went wrong on the server.' },
-  };
-  const status = known ? HTTP_STATUS[error.code] : 500;
+  const { status, body } = describe(error);
   await sendPayload(request, response, Payload.json(body), { 'cache-control': 'no-store' }, status);
+}
+
+/** What the browser gets to know about a failure. */
+function describe(error: unknown): { status: number; body: ErrorResponse } {
+  if (error instanceof ApiError) {
+    const { code, message } = error;
+    return { status: HTTP_STATUS[code], body: { error: { code, message } } };
+  }
+  console.error(error);
+  const message = 'Something went wrong on the server.';
+  return { status: 500, body: { error: { code: 'upstream', message } } };
 }

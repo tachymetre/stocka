@@ -14,6 +14,7 @@ import { LookupError } from './lookup-error';
 import { QuotePage } from './quote/quote-page';
 import { SymbolSearch } from './search/symbol-search';
 import { changeArrow, formatPercent, formatPrice } from './shared/format';
+import { isPlainClick } from './shared/links';
 import { Welcome } from './welcome';
 
 /** By then the page is there, and most people are still moving their hands to the keyboard. */
@@ -28,7 +29,7 @@ const PREPARE_AFTER_MS = 200;
   imports: [LookupError, QuotePage, SymbolSearch, Welcome],
   template: `
     <header>
-      <a class="brand" href="/">Stocka</a>
+      <a class="brand" href="/" (click)="goHome($event)">Stocka</a>
       <app-symbol-search />
     </header>
     <main>
@@ -60,6 +61,16 @@ export class App {
     const others = describeOthers(this.store.chart()?.data.compared ?? []);
     return `${quote.name}, ${formatPrice(quote.price, quote.decimals)} ${quote.currency}${others}`;
   });
+
+  protected goHome(event: MouseEvent): void {
+    // On the start page, this link loads everything again.
+    if (!isPlainClick(event) || !this.store.lookup()) return;
+    event.preventDefault();
+    this.store.goHome();
+    // Ready for typing, as after loading the page. On a phone, the keyboard would cover the list.
+    if (matchMedia('(pointer: coarse)').matches) return;
+    document.querySelector<HTMLInputElement>('#symbol')?.focus();
+  }
 
   constructor() {
     afterNextRender(() => setTimeout(() => this.isPrepared.set(true), PREPARE_AFTER_MS));

@@ -32,7 +32,7 @@ for (const [symbol, name, price] of EXAMPLES) {
 
 test('the example with three stocks opens as a comparison', async ({ page, stocka }) => {
   await stocka.open();
-  await page.getByRole('link', { name: 'AAPL, MSFT, GOOG in one chart' }).click();
+  await page.getByRole('link', { name: 'compare Apple, Microsoft and Alphabet' }).click();
   await stocka.expectQuote('Apple Inc.', '273.55');
   await expect(stocka.value('MSFT')).toContainText('%');
   await expect(stocka.value('GOOG')).toContainText('%');
