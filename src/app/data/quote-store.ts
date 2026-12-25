@@ -185,6 +185,7 @@ export class QuoteStore {
     );
     // One step for all of them, so that the chart is only drawn once.
     if (this.#lookup() === lookup) {
+      if (this.#api.peekChart(symbol, datasetFor(frame))) this.#chartError.set(null);
       this.comparison.update();
       this.#present(lookup, 0);
     }
@@ -289,19 +290,17 @@ export class QuoteStore {
     // Never mix two stocks: the headline waits for the chart, unless there will not be one.
     if (!recent || !(isComplete || this.#chartError())) return false;
 
-    // Two answers can be some seconds apart, but headline and chart must not contradict each other.
-    const isNewer = own && own.quote.time > recent.quote.time - MINUTE;
-    const quote = isNewer ? own.quote : recent.quote;
+    const sources = [recent, own, full].filter((source) => source !== undefined);
+    const shown = this.#chart();
+    const isUpdate = shown?.lookup === lookup;
+    if (isUpdate && sameItems(shown.sources, sources)) return true;
+
+    const quote = own ? latestQuote(recent.quote, own.quote) : recent.quote;
     this.#quote.set(quote);
     if (!isComplete) {
       this.#chart.set(null);
       return true;
     }
-
-    const sources = [recent, own, full].filter((source) => source !== undefined);
-    const shown = this.#chart();
-    const isUpdate = shown?.lookup === lookup;
-    if (isUpdate && sameItems(shown.sources, sources)) return true;
     const bars = own?.bars ?? (full ? appendBars(full.bars, recent.bars) : recent.bars);
     const data = toChartData(frame, bars, quote);
     const view = viewportFor(frame, data.time);
@@ -379,6 +378,17 @@ export class QuoteStore {
 /** The bars that change while a market is open. The rest of the history stays as it is. */
 function newestBars(frame: TimeFrame): Dataset {
   return isDaily(frame) ? '1y' : datasetFor(frame);
+}
+
+/**
+ * The quote for a chart within a day. It comes from the same answer as the bars, because two
+ * answers can be seconds apart, and headline and chart must not contradict each other. Only the
+ * days know the official opening price, though.
+ */
+function latestQuote(ofYear: Quote, ofDay: Quote): Quote {
+  if (ofDay.time <= ofYear.time - MINUTE) return ofYear;
+  const isSameDay = Math.floor(ofDay.time / DAY) === Math.floor(ofYear.time / DAY);
+  return { ...ofDay, symbol: ofYear.symbol, open: isSameDay ? ofYear.open : ofDay.open };
 }
 
 function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {

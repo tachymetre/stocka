@@ -196,6 +196,27 @@ describe('LivePrices', () => {
     expect(await refreshesIn(MINUTE)).toBe(4);
   });
 
+  it('goes on after an error that nobody expected', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const surprise = new Error('A bug');
+    list.refresh.mockImplementationOnce(() => Promise.reject(surprise));
+    expect(await refreshesIn(15 * SECOND)).toBe(1);
+    expect(report).toHaveBeenCalledWith(surprise);
+    expect(await refreshesIn(30 * SECOND)).toBe(1);
+    expect(await refreshesIn(MINUTE)).toBe(4);
+  });
+
+  it.each(['focus', 'online'])('catches up at once after a computer has slept (%s)', async (type) => {
+    list.sessions.set([CLOSED]);
+    TestBed.tick();
+    // Pauses do not get shorter while a computer sleeps, but the clock on the wall goes on.
+    vi.setSystemTime(NOON + 20 * HOUR);
+    window.dispatchEvent(new Event(type));
+    expect(await refreshesIn(0)).toBe(1);
+    window.dispatchEvent(new Event(type));
+    expect(await refreshesIn(MINUTE)).toBe(0);
+  });
+
   it('does not ask again before it has an answer', async () => {
     let answer = (_: boolean) => {};
     list.refresh.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
