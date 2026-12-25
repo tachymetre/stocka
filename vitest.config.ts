@@ -5,5 +5,6 @@ export default defineConfig({
   test: {
     include: ['{server,shared}/**/*.spec.ts'],
     environment: 'node',
+    setupFiles: 'testing/setup-properties.ts',
   },
 });
