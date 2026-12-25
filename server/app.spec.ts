@@ -271,8 +271,9 @@ describe('GET /api/overview', () => {
     expect(symbolsOf(lines).sort()).toEqual(['7203.T', 'AAPL', '^GSPC']);
     for (const line of lines as (Overview & { at: number })[]) {
       const { quote, bars } = await json<ChartResponse>(`/api/chart/${encodeURIComponent(line.symbol)}`);
-      const { price, previousClose, currency, decimals } = quote;
-      expect(line).toMatchObject({ price, previousClose, currency, decimals });
+      const { price, previousClose, currency, decimals, session } = quote;
+      expect(session).not.toBeNull();
+      expect(line).toMatchObject({ price, previousClose, currency, decimals, session });
 
       const { trend } = line;
       expect(trend.length).toBeGreaterThan(50);
@@ -335,6 +336,86 @@ describe('GET /api/overview', () => {
     expect(response.status).toBe(400);
     expect(((await response.json()) as ErrorResponse).error.code).toBe('bad_request');
     expect(upstream('/chart/')).toEqual([]);
+  });
+});
+
+describe('following the prices', () => {
+  /** Like a browser that was told to check for news instead of using what it remembers. */
+  const follow = (path: string, headers = {}) =>
+    get(path, { 'cache-control': 'max-age=0', ...headers });
+  const priceIn = async (answer: Promise<Response>) =>
+    ((await (await answer).json()) as ChartResponse).quote.price;
+
+  it('waits for the latest price, and then has it for everybody', async () => {
+    expect(await priceIn(get('/api/chart/AAPL'))).toBe(273.55);
+    yahoo.trade('AAPL', 274.1);
+    clock += 15_000;
+    // Whoever opens the page gets an answer at once, and that is worth more than the last cent.
+    expect(await priceIn(get('/api/chart/AAPL'))).toBe(273.55);
+    expect(await priceIn(follow('/api/chart/AAPL'))).toBe(274.1);
+    expect(await priceIn(get('/api/chart/AAPL'))).toBe(274.1);
+    expect(upstream('/chart/AAPL')).toHaveLength(2);
+  });
+
+  it('has the new price in the headline and at the end of the chart', async () => {
+    yahoo.trade('AAPL', 274.1);
+    for (const range of ['1y', '1d']) {
+      const answer = await follow(`/api/chart/AAPL?range=${range}`);
+      const { quote, bars } = (await answer.json()) as ChartResponse;
+      expect([quote.price, decodeBars(bars).close.at(-1)]).toEqual([274.1, 274.1]);
+    }
+  });
+
+  it('asks Yahoo once in ten seconds, no matter how many people follow', async () => {
+    const everybody = () =>
+      Promise.all(Array.from({ length: 5 }, () => follow('/api/chart/AAPL').then((r) => r.text())));
+    await everybody();
+    clock += 9_999;
+    await everybody();
+    expect(upstream('/chart/AAPL')).toHaveLength(1);
+    clock += 1;
+    await everybody();
+    expect(upstream('/chart/AAPL')).toHaveLength(2);
+  });
+
+  it('sends nothing when there is nothing new', async () => {
+    const etag = (await get('/api/chart/AAPL')).headers.get('etag')!;
+    clock += 15_000;
+    const again = await follow('/api/chart/AAPL', { 'if-none-match': etag });
+    expect(again.status).toBe(304);
+    expect(await again.text()).toBe('');
+    expect(upstream('/chart/AAPL')).toHaveLength(2);
+  });
+
+  it('does not pass off old prices as new ones when Yahoo has a problem', async () => {
+    await get('/api/chart/AAPL');
+    close(yahoo.server);
+    clock += 60_000;
+    expect((await get('/api/chart/AAPL')).status).toBe(200);
+    expect((await follow('/api/chart/AAPL')).status).toBe(502);
+  });
+
+  it('works for a whole list as well', async () => {
+    const priceOfApple = async (headers = {}) => {
+      const lines = (await (await get('/api/overview?symbols=MSFT,AAPL', headers)).text()).trim().split('\n');
+      const overviews = lines.map((line) => JSON.parse(line) as Overview);
+      return overviews.find(({ symbol }) => symbol === 'AAPL')!.price;
+    };
+    expect(await priceOfApple()).toBe(273.55);
+    yahoo.trade('AAPL', 274.1);
+    clock += 15_000;
+    expect(await priceOfApple()).toBe(273.55);
+    expect(await priceOfApple({ 'cache-control': 'max-age=0' })).toBe(274.1);
+  });
+
+  it('is content with key figures that are a minute old', async () => {
+    await get('/api/details/AAPL');
+    clock += 59_999;
+    await follow('/api/details/AAPL');
+    expect(upstream('/quoteSummary/')).toHaveLength(1);
+    clock += 1;
+    await follow('/api/details/AAPL');
+    expect(upstream('/quoteSummary/')).toHaveLength(2);
   });
 });
 

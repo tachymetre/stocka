@@ -186,7 +186,7 @@ function utcOffset(instrument: Instrument, date: number): number {
 /** Yahoo's prices carry 32-bit float noise: 273.55 arrives as 273.54998779296875. */
 const float32 = Math.fround;
 
-function chart(instrument: Instrument, query: URLSearchParams): unknown {
+function chart(instrument: Instrument, query: URLSearchParams, price = instrument.to): unknown {
   const days = history(instrument);
   // Whatever was asked for, a fund only has whole days.
   const interval = instrument.intraday ? (query.get('interval') ?? '1d') : '1d';
@@ -260,7 +260,7 @@ function chart(instrument: Instrument, query: URLSearchParams): unknown {
   const yesterday = days[Math.max(0, days.length - 2)];
   const isCoin = instrument.type === 'CRYPTOCURRENCY';
   // Coins are compared with the price of 24 hours ago, and everything else with the previous close.
-  const change = instrument.to - (isCoin ? yesterday.open : yesterday.close);
+  const change = price - (isCoin ? yesterday.open : yesterday.close);
   return {
     chart: {
       result: [
@@ -277,9 +277,9 @@ function chart(instrument: Instrument, query: URLSearchParams): unknown {
             gmtoffset: utcOffset(instrument, last.date),
             timezone: instrument.zoneName,
             exchangeTimezoneName: instrument.zone,
-            regularMarketPrice: instrument.to,
-            regularMarketChangePercent: round((change / (instrument.to - change)) * 100, 3),
-            fulldayPrice: instrument.to,
+            regularMarketPrice: price,
+            regularMarketChangePercent: round((change / (price - change)) * 100, 3),
+            fulldayPrice: price,
             fulldayChange: round(change, 4),
             fiftyTwoWeekHigh: round(Math.max(...year.map((day) => day.high)), instrument.priceHint),
             fiftyTwoWeekLow: round(Math.min(...year.map((day) => day.low)), instrument.priceHint),
@@ -349,6 +349,8 @@ export interface FakeYahoo {
   readonly server: Server;
   /** Path and query of every request so far. */
   readonly requests: string[];
+  /** From now on, this is the latest price of a stock. */
+  trade(symbol: string, price: number): void;
   /** Makes the current crumb invalid, as happens after a while with the real one. */
   expireCrumb(): void;
   /** From now on nobody gets a crumb, which is how Yahoo treats clients it does not trust. */
@@ -358,6 +360,7 @@ export interface FakeYahoo {
 export function createFakeYahoo(): FakeYahoo {
   const requests: string[] = [];
   const failedOnce = new Set<string>();
+  const trades = new Map<string, number>();
   let crumbNumber = 1;
   let isRefusing = false;
 
@@ -416,7 +419,7 @@ export function createFakeYahoo(): FakeYahoo {
         json(response, 200, withoutRows({ symbol, longName: name, regularMarketPrice: to, dataGranularity: '1d' }));
         return;
       }
-      json(response, 200, chart(instrument, url.searchParams));
+      json(response, 200, chart(instrument, url.searchParams, trades.get(symbol)));
     } else if (resource === 'quoteSummary') {
       const authorized =
         request.headers.cookie?.includes('A3=fake-session') &&
@@ -433,6 +436,7 @@ export function createFakeYahoo(): FakeYahoo {
   return {
     server: createServer(handle),
     requests,
+    trade: (symbol, price) => void trades.set(symbol, price),
     expireCrumb: () => void crumbNumber++,
     refuseSessions: () => void (isRefusing = true),
   };

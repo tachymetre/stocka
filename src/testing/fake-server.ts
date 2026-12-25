@@ -72,6 +72,7 @@ export function sampleOverview(overview: Partial<Overview> = {}): Overview {
     decimals: 2,
     price: 273.5,
     previousClose: 270,
+    session: null,
     trend: [20, 0, 60, 100, 80],
     ...overview,
   };
@@ -83,13 +84,16 @@ type Answer = () => Response | Promise<Response>;
 export class FakeServer {
   /** Every URL that was asked for, in order. */
   readonly requests: string[] = [];
+  /** Those of them that asked for news instead of what somebody remembers. */
+  readonly liveRequests: string[] = [];
   readonly #answers = new Map<string, Answer>();
   readonly #overviews = new Map<string, OverviewLine>();
   #answerOverviews: Answer | null = null;
 
   constructor() {
-    vi.stubGlobal('fetch', async (url: string) => {
+    vi.stubGlobal('fetch', async (url: string, { cache }: RequestInit = {}) => {
       this.requests.push(url);
+      if (cache === 'no-cache') this.liveRequests.push(url);
       if (url.startsWith('/api/overview?')) {
         return this.#answerOverviews?.() ?? this.#sendOverviews(url);
       }
@@ -152,7 +156,9 @@ export class FakeServer {
   }
 
   answer(url: string, body: unknown): void {
-    this.#answers.set(url, () => Response.json(body));
+    // Any text that only is the same when the content is.
+    const etag = `"${btoa(encodeURIComponent(JSON.stringify(body)))}"`;
+    this.#answers.set(url, () => Response.json(body, { headers: { etag } }));
   }
 
   fail(url: string, code: ErrorCode = 'upstream', status = 502): void {
