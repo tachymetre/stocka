@@ -76,11 +76,16 @@ export class WatchlistStore {
       .map(({ symbol }) => symbol)
       .filter((symbol) => !this.#awaited.has(symbol) && this.#isOld(symbol));
     if (symbols.length === 0) return;
+    const unanswered = new Set(symbols);
     for (const symbol of symbols) this.#awaited.add(symbol);
     this.#problems.update((problems) => without(problems, symbols));
-    await this.#api.overviews(symbols, (line) => this.#receive(line)).catch(() => {});
+    const receive = (line: OverviewLine) => {
+      unanswered.delete(line.symbol);
+      this.#receive(line);
+    };
+    await this.#api.overviews(symbols, receive).catch(() => {});
     // The answer has ended. Whoever is not part of it would wait forever.
-    for (const symbol of symbols) if (this.#awaited.has(symbol)) this.#miss(symbol, 'failed');
+    for (const symbol of unanswered) this.#miss(symbol, 'failed');
   }
 
   #isOld(symbol: string): boolean {

@@ -193,6 +193,32 @@ describe('the prices', () => {
     expect([...store.problems().keys()]).toEqual(['^GSPC']);
   });
 
+  it('are not given up when an earlier request ends', async () => {
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+    server.useOverviews(() => new Response(new ReadableStream({ start: (stream) => void streams.push(stream) })));
+    const store = open();
+    const send = async (stream: number, line: object) => {
+      streams[stream].enqueue(new TextEncoder().encode(`${JSON.stringify(line)}\n`));
+      await settle();
+    };
+    void store.load();
+    await settle();
+    await send(0, { symbol: 'SPY', error: { code: 'upstream', message: '' } });
+    expect(store.problems().get('SPY')).toBe('failed');
+
+    // “Try again” does not have to wait for the slow ones.
+    void store.load();
+    await settle();
+    expect(asked().at(-1)).toEqual(['SPY']);
+    streams[0].close();
+    await settle();
+    expect(store.problems().has('AAPL')).toBe(true);
+    expect(store.problems().has('SPY')).toBe(false);
+    await send(1, sampleOverview({ symbol: 'SPY' }));
+    expect(store.overviews().has('SPY')).toBe(true);
+    expect(store.problems().has('SPY')).toBe(false);
+  });
+
   it.each([
     ['cannot be reached', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['answers with something else', () => new Response('<html>', { status: 502 })],
