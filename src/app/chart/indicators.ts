@@ -2,9 +2,9 @@ import type { CalculatedLine, ChartData } from './chart-data';
 
 /** Everything that can be calculated from the prices and shown in the chart. */
 export const INDICATORS = [
-  { id: 'ma50', label: 'MA 50', name: 'Moving average (50)' },
-  { id: 'ma200', label: 'MA 200', name: 'Moving average (200)' },
-  { id: 'rsi', label: 'RSI 14', name: 'Relative strength (14)' },
+  { id: 'ma50', name: 'Moving average (50)' },
+  { id: 'ma200', name: 'Moving average (200)' },
+  { id: 'rsi', name: 'Relative strength (14)' },
 ] as const;
 
 export type Indicator = (typeof INDICATORS)[number]['id'];
@@ -15,6 +15,8 @@ const AVERAGES = [
   { id: 'ma200', symbol: 'MA 200', length: 200, color: 4 },
 ] as const;
 const STRENGTH_LENGTH = 14;
+/** What traders call it. */
+export const STRENGTH_NAME = `RSI ${STRENGTH_LENGTH}`;
 
 /** Adds what was chosen. Percentages of several stocks have no indicators. */
 export function withIndicators(data: ChartData, chosen: ReadonlySet<Indicator>): ChartData {

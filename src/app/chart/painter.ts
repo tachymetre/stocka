@@ -1,5 +1,6 @@
 import { formatBarTime, formatCompact, formatPrice } from '../shared/format';
 import { bucketSize, decimate } from './decimate';
+import { STRENGTH_NAME } from './indicators';
 import { formatAxisPercent, spreadOut } from './labels';
 import { niceFloor, priceTicks } from './price-axis';
 import { valueAt, valueOf, xOf, yOf } from './scene';
@@ -205,7 +206,7 @@ function drawStrengthLabels(context: Context, scene: Scene): void {
   for (const level of STRENGTH_LEVELS) {
     context.fillText(String(level), plotWidth + LABEL_GAP * ratio, yOfStrength(scene, level));
   }
-  context.fillText('RSI 14', LABEL_GAP * ratio, strengthTop + FONT_SIZE * ratio);
+  context.fillText(STRENGTH_NAME, LABEL_GAP * ratio, strengthTop + FONT_SIZE * ratio);
 }
 
 function yOfStrength({ strengthTop, strengthBottom }: Scene, value: number): number {

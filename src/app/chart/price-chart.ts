@@ -26,7 +26,7 @@ import {
 } from '../shared/format';
 import type { ChartData, ChartStyle } from './chart-data';
 import { ChartEngine } from './chart-engine';
-import { INDICATORS, withIndicators } from './indicators';
+import { INDICATORS, STRENGTH_NAME, withIndicators } from './indicators';
 import type { Indicator } from './indicators';
 import { changeAt, changeUntil, describeOthers, summarizeRange } from './summary';
 import type { RangeSummary } from './summary';
@@ -365,7 +365,7 @@ function readIndicators({ averages, strength, decimals }: ChartData, index: numb
   }));
   if (!strength) return readings;
   const value = Number.isNaN(strength[index]) ? '–' : strength[index].toFixed(1);
-  return [...readings, { label: 'RSI 14', value }];
+  return [...readings, { label: STRENGTH_NAME, value }];
 }
 
 /** The change of every stock from the left edge of the chart to a bar. */
