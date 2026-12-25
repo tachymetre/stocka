@@ -1,6 +1,7 @@
 import { Component, booleanAttribute, computed, inject, input, signal } from '@angular/core';
 import { normalizeSymbol } from '../../../shared/api';
 import type { SearchMatch } from '../../../shared/api';
+import { MAX_COMPARED } from '../data/comparison';
 import { MarketApi } from '../data/market-api';
 import { QuoteStore } from '../data/quote-store';
 
@@ -87,7 +88,7 @@ export class SymbolSearch {
   protected readonly isFull = computed(() => this.compare() && this.store.comparison.isFull());
   protected readonly hint = computed(() => {
     if (!this.compare()) return 'Ticker symbol, e.g. AAPL';
-    return this.isFull() ? 'No more than 4 stocks' : 'Compare with…';
+    return this.isFull() ? `No more than ${MAX_COMPARED + 1} stocks` : 'Compare with…';
   });
 
   readonly #text = signal('');
