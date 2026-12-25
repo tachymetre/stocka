@@ -89,6 +89,38 @@ describe('wheel', () => {
   });
 });
 
+describe('trackpad pinch in Safari', () => {
+  // No other browser has these events, so they are put together by hand.
+  function pinch(type: 'start' | 'change', scale: number, clientX = 300): Event {
+    const event = new MouseEvent(`gesture${type}`, { clientX, cancelable: true });
+    element.dispatchEvent(Object.assign(event, { scale }));
+    return event;
+  }
+
+  it('zooms by what the fingers moved since the event before', () => {
+    pinch('start', 1);
+    pinch('change', 1.25);
+    pinch('change', 1.5, 340);
+    pinch('start', 1);
+    pinch('change', 0.5);
+    expect(target.zoomAt.mock.calls).toEqual([[1 / 1.25, 200], [1.25 / 1.5, 240], [1 / 0.5, 200]]);
+  });
+
+  it('never zooms the whole page', () => {
+    target.zoomAt.mockReturnValue(false);
+    expect(pinch('start', 1).defaultPrevented).toBe(true);
+    expect(pinch('change', 0.9).defaultPrevented).toBe(true);
+  });
+
+  it('is not counted twice on an iPhone, where the fingers are pointers as well', () => {
+    pointer('down', 300, 60, { pointerType: 'touch', pointerId: 1 });
+    pointer('down', 500, 60, { pointerType: 'touch', pointerId: 2 });
+    pinch('start', 1);
+    pinch('change', 1.5);
+    expect(target.zoomAt).not.toHaveBeenCalled();
+  });
+});
+
 describe('mouse', () => {
   it('points while hovering and stops when it leaves', () => {
     pointer('move', 300, 150);

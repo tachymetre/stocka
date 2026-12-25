@@ -16,8 +16,14 @@ export interface GestureTarget {
 /** Wheel events this soon after the page scrolled still belong to that scroll. */
 const SCROLL_PAUSE_MS = 250;
 const WHEEL_SPEED = 0.002;
-/** Browsers report a trackpad pinch as a wheel with Ctrl held down and small deltas. */
+/** Most browsers report a trackpad pinch as a wheel with Ctrl held down and small deltas. */
 const PINCH_SPEED = 0.01;
+
+/** Safari has its own events for it, which TypeScript does not know. */
+interface PinchEvent extends MouseEvent {
+  /** How far apart the fingers are, compared with the start of the pinch. */
+  readonly scale: number;
+}
 
 /** Translates mouse, trackpad and touch input: wheel and pinch zoom, dragging pans. */
 export function trackGestures(
@@ -55,6 +61,29 @@ export function trackGestures(
       if (changed || event.ctrlKey) event.preventDefault();
     },
     { passive: false, signal },
+  );
+
+  let scale = 1;
+  element.addEventListener(
+    'gesturestart',
+    (event) => {
+      // Otherwise, Safari zooms the whole page.
+      event.preventDefault();
+      scale = 1;
+    },
+    { signal },
+  );
+
+  element.addEventListener(
+    'gesturechange',
+    (event) => {
+      event.preventDefault();
+      const pinch = event as PinchEvent;
+      // On an iPhone, the fingers are pointers as well, and those are already taken care of.
+      if (pressed.size === 0) target.zoomAt(scale / pinch.scale, positionOf(pinch).x);
+      scale = pinch.scale;
+    },
+    { signal },
   );
 
   element.addEventListener(
