@@ -67,7 +67,7 @@ npm run serve
 - **Key figures**: day and 52-week range, volume, market cap, P/E, dividend, next earnings and more.
 - **Price history** as a table that follows the chart, and CSV downloads of what is on screen.
 - **Links** for each stock and time frame, Back and Forward, and links that open in new tabs.
-- **Dark mode, phones and screen readers.**
+- **Dark mode, phones, screen readers**, and text in the size that is set in the browser.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/watchlist-dark.webp">
@@ -99,7 +99,7 @@ Compared with the version before the rewrite, which drew SVG charts with D3 and 
 | --------------------------------------------------- | ------- | ------- |
 | Start page on a slow phone, until it can be read    | 1160 ms | 280 ms  |
 | Download for the start page                         | 125 KB  | 70 KB   |
-| JavaScript and CSS after unpacking                  | 522 KB  | 209 KB  |
+| JavaScript and CSS after unpacking                  | 522 KB  | 210 KB  |
 | Show the full history (46 years, 12,000 days)       | 204 ms  | 20 ms   |
 | One step of zooming in the full history             | 52 ms   | 1.8 ms  |
 
@@ -252,7 +252,8 @@ GitHub runs all of these tests for every pull request and every change of `maste
 | [downloads](e2e/downloads.spec.ts)                       | The contents of the CSV files                                                     |
 | [trouble](e2e/trouble.spec.ts)                           | Unknown symbols, attacks, outages, strange prices, answers in the wrong order     |
 | [phone](e2e/phone.spec.ts)                               | Touch gestures, narrow screens                                                    |
-| [accessibility](e2e/accessibility.spec.ts)               | Automatic checks in light and dark, keyboard, screen readers, large text          |
+| [accessibility](e2e/accessibility.spec.ts)               | Automatic checks in light and dark, keyboard, screen readers                      |
+| [text-size](e2e/text-size.spec.ts)                       | Twice the font size in the browser: every text grows, fits and covers nothing     |
 | [performance](e2e/performance.spec.ts)                   | Size, speed, nothing jumps, no memory leaks, no work while idle                   |
 
 ## Where the prices come from
