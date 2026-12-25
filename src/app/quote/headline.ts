@@ -49,7 +49,7 @@ export class Headline {
 
   protected readonly change = computed(() => {
     const quote = this.quote();
-    if (!quote?.previousClose) return null;
+    if (!quote?.previousClose || quote.previousClose < 0) return null;
     const amount = quote.price - quote.previousClose;
     const text = `${changeArrow(amount)} ${formatPrice(Math.abs(amount), quote.decimals)} (${formatPercent(amount / quote.previousClose)})`;
     return { amount, text };

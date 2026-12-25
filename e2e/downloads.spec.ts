@@ -57,6 +57,6 @@ test('saves minutes with their time', async ({ page, stocka }) => {
   await stocka.expectQuote('Apple Inc.', '273.55');
   const { name, lines } = await download(page, 'Price history');
   expect(name).toBe('AAPL_history_2026-12-23_2026-12-23.csv');
-  expect(lines[1]).toMatch(/^"2026-12-23 15:59",[\d.]+,[\d.]+,[\d.]+,273.55,\d+$/);
+  expect(lines[1]).toMatch(/^"2026-12-23 16:00",[\d.]+,[\d.]+,[\d.]+,273.55,\d+$/);
   expect(lines.at(-1)).toMatch(/^"2026-12-23 09:30",276.99,/);
 });

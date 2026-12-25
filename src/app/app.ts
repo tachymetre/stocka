@@ -8,6 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { Title } from '@angular/platform-browser';
+import { relativeChange } from './chart/summary';
 import { QuoteStore } from './data/quote-store';
 import { LookupError } from './lookup-error';
 import { QuotePage } from './quote/quote-page';
@@ -69,10 +70,10 @@ export class App {
         title.setTitle('Stocka');
         return;
       }
-      const change = quote.previousClose ? quote.price / quote.previousClose - 1 : 0;
-      title.setTitle(
-        `${quote.symbol} ${formatPrice(quote.price, quote.decimals)} ${changeArrow(change)} ${formatPercent(change)} · Stocka`,
-      );
+      const change = relativeChange(quote.price, quote.previousClose);
+      const parts = [quote.symbol, formatPrice(quote.price, quote.decimals)];
+      if (change !== null) parts.push(changeArrow(change), formatPercent(change));
+      title.setTitle(`${parts.join(' ')} · Stocka`);
     });
   }
 }

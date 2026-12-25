@@ -149,14 +149,11 @@ test.describe('when Yahoo has a bad day', () => {
   test('a fund without minute prices offers the year instead', async ({ page, stocka }) => {
     await stocka.open('/?symbol=VFIAX');
     await stocka.expectQuote('Vanguard 500 Index Admiral', '636.20');
-    // Yahoo has two ways to say that it has none: an error, and a chart without rows.
-    for (const frame of ['1D', '5D']) {
-      await stocka.button(frame).click();
-      await expect(stocka.button(frame)).toHaveAttribute('aria-pressed', 'true');
-      await expect(alert(page)).toContainText('There are no prices for this time frame.');
-      await expect(stocka.price).toHaveText('636.20');
-      await expect(stocka.value('Market cap')).toHaveText('4.012T');
-    }
+    await stocka.button('1D').click();
+    await expect(stocka.button('1D')).toHaveAttribute('aria-pressed', 'true');
+    await expect(alert(page)).toContainText('There are no prices for this time frame.');
+    await expect(stocka.price).toHaveText('636.20');
+    await expect(stocka.value('Market cap')).toHaveText('4.012T');
     await stocka.button('Show one year').click();
     await expect(stocka.value('Range')).toHaveText('Dec 23, 2025 – Dec 23, 2026');
     await expect(alert(page)).toHaveCount(0);

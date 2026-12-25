@@ -35,6 +35,7 @@ export type Details =
   | { readonly state: 'failed' };
 
 const LOADING: Details = { state: 'loading' };
+const DAY = 86_400;
 
 /**
  * Everything on the page, driven by the address bar.
@@ -247,7 +248,8 @@ function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {
   return {
     bars,
     time: frame === '1d' ? withRestOfDay(bars.time, quote.session, Date.now() / 1000) : bars.time,
-    intraday: !isDaily(frame),
+    // Funds have one price per day, also in the short time frames.
+    intraday: !isDaily(frame) && bars.time.some((time) => time % DAY !== 0),
     decimals: quote.decimals,
     reference: frame === '1d' ? quote.previousClose : null,
   };

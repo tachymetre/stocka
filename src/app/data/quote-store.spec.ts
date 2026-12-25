@@ -221,6 +221,13 @@ describe('QuoteStore', () => {
       expect(store.chart()!.data.reference).toBeNull();
     });
 
+    it('takes bars of whole days for what they are, because funds have no others', async () => {
+      server.chart(sampleQuote(), '5d', barsAt(weekdays('2026-12-17', '2026-12-23')));
+      store.lookUp('AAPL', '5d');
+      await settle();
+      expect(store.chart()!.data.intraday).toBe(false);
+    });
+
     it('keeps the time frame for the next stock', async () => {
       store.lookUp('AAPL', '5d');
       await settle();

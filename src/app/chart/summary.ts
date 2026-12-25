@@ -9,7 +9,12 @@ export interface RangeSummary {
   readonly high: number;
   readonly low: number;
   /** Price change over the visible bars, as a fraction. */
-  readonly change: number;
+  readonly change: number | null;
+}
+
+/** Change as a fraction; null when it would be one of nothing, or of less. */
+export function relativeChange(value: number, base: number | null | undefined): number | null {
+  return base && base > 0 ? value / base - 1 : null;
 }
 
 /** What the visible part of a chart shows, or null without bars. */
@@ -32,12 +37,11 @@ export function summarizeRange(data: ChartData, view: Viewport): RangeSummary | 
     to: time[last],
     high: highest,
     low: lowest,
-    change: base ? close[last] / base - 1 : 0,
+    change: relativeChange(close[last], base),
   };
 }
 
 /** Change of a bar against the one before, as a fraction; null for the first one. */
 export function changeAt(bars: Bars, index: number): number | null {
-  const before = bars.close[index - 1];
-  return before ? bars.close[index] / before - 1 : null;
+  return relativeChange(bars.close[index], bars.close[index - 1]);
 }

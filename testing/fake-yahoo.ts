@@ -37,6 +37,8 @@ interface Instrument {
   readonly volume: number;
   readonly priceHint: number;
   readonly intraday: boolean;
+  /** What the daily prices lack for hours after a closing bell, or after midnight. */
+  readonly missing?: 'yesterday' | 'today' | 'close of today';
   readonly details: Record<string, unknown> | null;
 }
 
@@ -74,19 +76,19 @@ const APPLE_DETAILS = {
 
 const INSTRUMENTS: readonly Instrument[] = [
   { ...NEW_YORK, symbol: 'AAPL', name: 'Apple Inc.', since: '1980-12-12', from: 0.128, to: 273.55, volume: 6e7, details: APPLE_DETAILS },
-  { ...NEW_YORK, symbol: 'MSFT', name: 'Microsoft Corporation', since: '1986-03-13', from: 0.097, to: 486.21, volume: 2.4e7, details: APPLE_DETAILS },
+  { ...NEW_YORK, symbol: 'MSFT', name: 'Microsoft Corporation', since: '1986-03-13', from: 0.097, to: 486.21, volume: 2.4e7, missing: 'close of today', details: APPLE_DETAILS },
   { ...NEW_YORK, symbol: 'GOOG', name: 'Alphabet Inc.', since: '2004-08-19', from: 2.49, to: 311.04, volume: 2e7, details: APPLE_DETAILS },
   { ...NEW_YORK, symbol: 'BRK-B', name: 'Berkshire Hathaway Inc.', since: '1996-05-09', from: 22.2, to: 502.3, volume: 4e6, details: APPLE_DETAILS },
   { ...NEW_YORK, symbol: 'SPY', name: 'SPDR S&P 500 ETF', type: 'ETF', since: '1993-01-29', from: 43.94, to: 689.12, volume: 7e7, details: APPLE_DETAILS },
   // Listed ten trading days ago.
   { ...NEW_YORK, symbol: 'NEWCO', name: 'Newly Listed Co.', since: '2026-12-10', from: 21, to: 24.8, volume: 9e6, details: APPLE_DETAILS },
   { ...NEW_YORK, symbol: '^GSPC', name: 'S&P 500', type: 'INDEX', since: '1970-01-02', from: 93, to: 6_901.45, volume: 4e9, details: null },
-  { ...NEW_YORK, symbol: 'VFIAX', name: 'Vanguard 500 Index Admiral', type: 'MUTUALFUND', since: '2000-11-13', from: 124.9, to: 636.2, volume: 0, intraday: false, details: APPLE_DETAILS },
+  { ...NEW_YORK, symbol: 'VFIAX', name: 'Vanguard 500 Index Admiral', type: 'MUTUALFUND', since: '2000-11-13', from: 124.9, to: 636.2, volume: 0, intraday: false, missing: 'today', details: APPLE_DETAILS },
   { ...NEW_YORK, symbol: 'NODETAIL', name: 'No Details Inc.', since: '2015-06-01', from: 12, to: 41.7, volume: 1e6, details: APPLE_DETAILS },
   { ...NEW_YORK, symbol: 'SLOW', name: 'Slow Motion Ltd.', since: '2010-01-04', from: 30, to: 55.5, volume: 1e6, details: APPLE_DETAILS },
-  { symbol: 'BTC-USD', name: 'Bitcoin USD', type: 'CRYPTOCURRENCY', currency: 'USD', zone: 'UTC', zoneName: 'UTC', offset: 0, summerTime: false, opens: 0, closes: DAY, weekends: true, since: '2014-09-17', from: 457.33, to: 88_012.4, volume: 3e10, priceHint: 2, intraday: true, details: null },
+  { symbol: 'BTC-USD', name: 'Bitcoin USD', type: 'CRYPTOCURRENCY', currency: 'USD', zone: 'UTC', zoneName: 'UTC', offset: 0, summerTime: false, opens: 0, closes: DAY, weekends: true, since: '2014-09-17', from: 457.33, to: 88_012.4, volume: 3e10, priceHint: 2, intraday: true, missing: 'yesterday', details: null },
   { symbol: 'EURUSD=X', name: 'EUR/USD', type: 'CURRENCY', currency: 'USD', zone: 'Europe/London', zoneName: 'GMT', offset: 0, summerTime: true, opens: 0, closes: DAY, weekends: false, since: '2003-12-01', from: 1.1965, to: 1.1782, volume: 0, priceHint: 4, intraday: true, details: null },
-  { symbol: '7203.T', name: 'Toyota Motor Corporation', type: 'EQUITY', currency: 'JPY', zone: 'Asia/Tokyo', zoneName: 'JST', offset: 9 * 3600, summerTime: false, opens: 9 * 3600, closes: 15.5 * 3600, weekends: false, since: '1999-05-06', from: 710, to: 3_321, volume: 2e7, priceHint: 2, intraday: true, details: APPLE_DETAILS },
+  { symbol: '7203.T', name: 'Toyota Motor Corporation', type: 'EQUITY', currency: 'JPY', zone: 'Asia/Tokyo', zoneName: 'JST', offset: 9 * 3600, summerTime: false, opens: 9 * 3600, closes: 15.5 * 3600, weekends: false, since: '1999-05-06', from: 710, to: 3_321, volume: 2e7, priceHint: 2, intraday: true, missing: 'yesterday', details: APPLE_DETAILS },
 ];
 
 interface Day {
@@ -142,7 +144,11 @@ function history(instrument: Instrument): Day[] {
   const closes = walk(dates.length - 1, instrument.from, instrument.to, 0.022, next);
   const days = dates.map((date, i): Day => {
     const close = closes[i];
-    const open = i === 0 ? close * 0.99 : closes[i - 1] * (1 + (next() - 0.5) * 0.01);
+    // Funds have one price per day.
+    if (instrument.type === 'MUTUALFUND') return { date, open: close, high: close, low: close, close, volume: 0 };
+    // Coins never stop trading, so there is nothing between a close and the next open.
+    const overnight = i === 0 || instrument.type === 'CRYPTOCURRENCY' ? 0 : (next() - 0.5) * 0.01;
+    const open = i === 0 ? close * 0.99 : closes[i - 1] * (1 + overnight);
     return {
       date,
       open,
@@ -182,8 +188,10 @@ const float32 = Math.fround;
 
 function chart(instrument: Instrument, query: URLSearchParams): unknown {
   const days = history(instrument);
-  const interval = query.get('interval') ?? '1d';
+  // Whatever was asked for, a fund only has whole days.
+  const interval = instrument.intraday ? (query.get('interval') ?? '1d') : '1d';
   const range = query.get('range');
+  const count = { '1d': 1, '5d': 5, '1mo': 22 }[range ?? ''];
   const last = days[days.length - 1];
   const rows: (readonly [time: number, day: Day | null])[] = [];
   const periods: { start: number; end: number; gmtoffset: number; timezone: string }[][] = [];
@@ -191,13 +199,19 @@ function chart(instrument: Instrument, query: URLSearchParams): unknown {
 
   if (interval === '1d') {
     const since = range === '1y' ? last.date - 365 * DAY : Number(query.get('period1') ?? 0);
-    for (const day of days) if (day.date >= since) rows.push([at(day, instrument.opens), day]);
-    // Yahoo repeats today's bar with the time of the latest trade.
-    rows.push([Math.min(FAKE_NOW, at(last, instrument.closes)), { ...last, volume: last.volume + 100 }]);
+    for (const day of count ? days.slice(-count) : days) {
+      if (day.date >= since) rows.push([at(day, instrument.opens), day]);
+    }
+    const today = rows.length - 1;
+    if (instrument.missing === 'today') rows[today] = [rows[today][0], null];
+    if (instrument.missing === 'yesterday') rows[today - 1] = [rows[today - 1][0], null];
+    // Yahoo repeats today's bar with the time of the latest trade, once it knows that day.
+    if (instrument.missing === undefined || instrument.missing === 'yesterday') {
+      rows.push([Math.min(FAKE_NOW, at(last, instrument.closes)), { ...last, volume: last.volume + 100 }]);
+    }
   } else {
     const minutes = Number.parseInt(interval, 10);
-    const count = { '1d': 1, '5d': 5, '1mo': 22 }[range ?? '1d'] ?? 1;
-    for (const day of days.slice(-count)) {
+    for (const day of days.slice(-(count ?? 1))) {
       const start = at(day, instrument.opens);
       const end = Math.min(FAKE_NOW, at(day, instrument.closes));
       const steps = Math.max(1, Math.round((end - start) / (minutes * MINUTE)));
@@ -226,6 +240,12 @@ function chart(instrument: Instrument, query: URLSearchParams): unknown {
         const { date, close } = day;
         rows.push([end - 17, { date, open: close, high: close, low: close, close, volume: 0 }]);
       }
+      // The closing auction. Its bar also has the trades that follow, if there are any after hours.
+      if (day === last && end === at(day, instrument.closes)) {
+        const { date, close, volume } = day;
+        const late = instrument.zone === 'America/New_York' && minutes > 1 ? close * 0.996 : close;
+        rows.push([end, { date, open: close, high: close, low: late, close: late, volume: volume * 0.1 }]);
+      }
       // A stray after-hours bar.
       if (instrument.closes < DAY) rows.push([at(day, instrument.closes) + 1800, day]);
       periods.push([{ start, end: at(day, instrument.closes), gmtoffset: utcOffset(instrument, day.date), timezone: instrument.zoneName }]);
@@ -234,7 +254,13 @@ function chart(instrument: Instrument, query: URLSearchParams): unknown {
 
   const column = (field: 'open' | 'high' | 'low' | 'close') =>
     rows.map(([, day]) => (day ? float32(day[field]) : null));
+  const close = column('close');
+  if (interval === '1d' && instrument.missing === 'close of today') close[close.length - 1] = null;
   const year = days.slice(-252);
+  const yesterday = days[Math.max(0, days.length - 2)];
+  const isCoin = instrument.type === 'CRYPTOCURRENCY';
+  // Coins are compared with the price of 24 hours ago, and everything else with the previous close.
+  const change = instrument.to - (isCoin ? yesterday.open : yesterday.close);
   return {
     chart: {
       result: [
@@ -252,15 +278,20 @@ function chart(instrument: Instrument, query: URLSearchParams): unknown {
             timezone: instrument.zoneName,
             exchangeTimezoneName: instrument.zone,
             regularMarketPrice: instrument.to,
+            regularMarketChangePercent: round((change / (instrument.to - change)) * 100, 3),
+            fulldayPrice: instrument.to,
+            fulldayChange: round(change, 4),
             fiftyTwoWeekHigh: round(Math.max(...year.map((day) => day.high)), instrument.priceHint),
             fiftyTwoWeekLow: round(Math.min(...year.map((day) => day.low)), instrument.priceHint),
-            regularMarketDayHigh: round(last.high, instrument.priceHint),
-            regularMarketDayLow: round(last.low, instrument.priceHint),
-            regularMarketVolume: last.volume + 100,
+            ...(instrument.type !== 'MUTUALFUND' && {
+              regularMarketDayHigh: round(last.high, instrument.priceHint),
+              regularMarketDayLow: round(last.low, instrument.priceHint),
+              regularMarketVolume: last.volume + 100,
+            }),
             longName: instrument.name,
             shortName: instrument.name,
-            chartPreviousClose: days[Math.max(0, days.length - 2)].close,
-            ...(interval !== '1d' && { previousClose: days[Math.max(0, days.length - 2)].close }),
+            chartPreviousClose: yesterday.close,
+            ...(interval !== '1d' && { previousClose: yesterday.close }),
             priceHint: instrument.priceHint,
             currentTradingPeriod: {
               regular: { timezone: instrument.zoneName, start: at(last, instrument.opens), end: at(last, instrument.closes), gmtoffset: instrument.offset },
@@ -273,7 +304,7 @@ function chart(instrument: Instrument, query: URLSearchParams): unknown {
           timestamp: rows.map(([time]) => time),
           indicators: {
             quote: [
-              { open: column('open'), high: column('high'), low: column('low'), close: column('close'), volume: rows.map(([, day]) => day?.volume ?? null) },
+              { open: column('open'), high: column('high'), low: column('low'), close, volume: rows.map(([, day]) => day?.volume ?? null) },
             ],
           },
         },
@@ -346,7 +377,10 @@ export function createFakeYahoo(): FakeYahoo {
     else if (symbol === 'ESHAPE') json(response, 200, { chart: { result: [{}], error: null } });
     // Delisted long ago: the name is still there, but no prices.
     else if (symbol === 'GONE') json(response, 200, withoutRows({ symbol, longName: 'Gone Inc.' }));
-    else if (symbol === 'E429') json(response, 429, 'Too Many Requests', { 'retry-after': '1' });
+    // Yahoo keeps minute bars for a month, and refuses to look further back.
+    else if (symbol === 'E422') {
+      json(response, 422, { chart: { result: null, error: { code: 'Unprocessable Entity', description: '1m data not available' } } });
+    } else if (symbol === 'E429') json(response, 429, 'Too Many Requests', { 'retry-after': '1' });
     else if (symbol === 'EHANG') return true;
     else if (symbol === 'ESTALL') response.writeHead(200).write('{"chart":{"result":[');
     else if (symbol === 'ECUT') response.writeHead(200).write('{"chart":', () => response.destroy());
@@ -377,15 +411,9 @@ export function createFakeYahoo(): FakeYahoo {
     } else if (resource === 'chart') {
       if (misbehave(symbol, response)) return;
       if (!instrument) return notFound(response);
-      const interval = url.searchParams.get('interval');
-      if (!instrument.intraday && interval === '1m') {
-        json(response, 422, { chart: { result: null, error: { code: 'Unprocessable Entity', description: '1m data not available' } } });
-        return;
-      }
-      if (!instrument.intraday && interval !== '1d') {
-        // The other way to say the same.
+      if (!instrument.intraday && url.searchParams.get('range') === '1d') {
         const { symbol, name, to } = instrument;
-        json(response, 200, withoutRows({ symbol, longName: name, regularMarketPrice: to, dataGranularity: interval }));
+        json(response, 200, withoutRows({ symbol, longName: name, regularMarketPrice: to, dataGranularity: '1d' }));
         return;
       }
       const body = chart(instrument, url.searchParams);

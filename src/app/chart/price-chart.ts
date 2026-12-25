@@ -196,7 +196,7 @@ export class PriceChart {
       },
       { label: 'High', value: price(range.high) },
       { label: 'Low', value: price(range.low) },
-      { label: 'Change', value: signed(range.change), change: range.change },
+      { label: 'Change', value: signed(range.change), change: range.change ?? 0 },
     ];
   });
 
