@@ -173,10 +173,15 @@ test.describe('while the market is open', () => {
     await page.waitForLoadState('networkidle');
     const requests = watchRequests(page);
     await page.route('**/api/chart/**', (route) => route.abort());
-    // After 15, 30, 60 and 120 seconds.
+    // Each pause is twice as long as the one before.
     for (const seconds of [15, 30, 60, 120]) {
-      await stocka.skip(seconds);
-      await expect.poll(() => requests.length).toBe([15, 30, 60, 120].indexOf(seconds) + 1);
+      requests.length = 0;
+      await stocka.skip(seconds - 2);
+      expect(requests).toEqual([]);
+      const failure = page.waitForEvent('requestfailed');
+      await stocka.skip(2);
+      await failure;
+      expect(requests).toEqual(['AAPL']);
     }
     await stocka.expectQuote('Apple Inc.', '273.55');
     await expect(page.getByRole('alert')).toHaveCount(0);
@@ -184,8 +189,10 @@ test.describe('while the market is open', () => {
     await stocka.trade({ AAPL: 280 });
     await stocka.skip(240);
     await expect(stocka.price).toHaveText('280.00');
+    // Everything is as before, and so is the pause.
+    await stocka.trade({ AAPL: 281 });
     await stocka.skip(15);
-    await expect.poll(() => requests.length).toBe(6);
+    await expect(stocka.price).toHaveText('281.00');
   });
 });
 

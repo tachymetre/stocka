@@ -288,7 +288,11 @@ export class Stocka {
 }
 
 export const test = base.extend<{ stocka: Stocka; problems: string[] }>({
-  stocka: async ({ page }, use) => use(new Stocka(page)),
+  stocka: async ({ page }, use) => {
+    await use(new Stocka(page));
+    // An answer that is still being rewritten does not matter any more.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  },
 
   /** Every test fails when something throws or breaks the security policy, even if the page looks fine. */
   problems: [
