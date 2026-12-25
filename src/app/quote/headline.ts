@@ -12,8 +12,8 @@ import { changeArrow, formatDateTime, formatPercent, formatPrice } from '../shar
       <button
         type="button"
         [attr.aria-pressed]="isWatched()"
-        [disabled]="!quote() || (watchlist.isFull() && !isWatched())"
-        [title]="watchlist.isFull() ? 'The watchlist is full' : 'Show this on the start page'"
+        [disabled]="!quote() || hasNoRoom()"
+        [title]="hasNoRoom() ? 'The watchlist is full' : 'Show this on the start page'"
         (click)="toggle()"
       >
         <span aria-hidden="true">{{ isWatched() ? '★' : '☆' }}</span> Watch
@@ -49,6 +49,7 @@ export class Headline {
 
   protected readonly watchlist = inject(WatchlistStore);
   protected readonly isWatched = computed(() => this.watchlist.has(this.quote()?.symbol ?? ''));
+  protected readonly hasNoRoom = computed(() => this.watchlist.isFull() && !this.isWatched());
 
   protected readonly origin = computed(() => {
     const quote = this.quote();

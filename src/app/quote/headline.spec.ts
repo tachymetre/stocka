@@ -94,8 +94,11 @@ describe('Headline', () => {
       const { page, button } = show(NVIDIA);
       expect(button.disabled).toBe(true);
       expect(button.title).toBe('The watchlist is full');
+      store.remove('S0');
+      store.add({ symbol: 'AAPL', name: '' });
       change(page, { quote: sampleQuote({ symbol: 'AAPL' }) });
       expect(button.disabled).toBe(false);
+      expect(button.title).toBe('Show this on the start page');
       button.click();
       change(page, { quote: NVIDIA });
       expect(button.disabled).toBe(false);

@@ -89,6 +89,30 @@ test.describe('the watchlist', () => {
     await expect(other.watch).toHaveAttribute('aria-pressed', 'false');
   });
 
+  test('opens a stock at the top of its page, and comes back to the same place of a long list', async ({
+    page,
+    stocka,
+  }) => {
+    const others = Array.from({ length: 28 }, (_, i) => `N${i}`);
+    await stocka.saveWatchlist('MSFT', ...others, 'AAPL');
+    await stocka.open();
+    await expect(stocka.line('AAPL').locator('.price')).toHaveText(/273\.55/);
+    await stocka.line('AAPL').scrollIntoViewIfNeeded();
+    const position = () => page.evaluate(() => Math.round(scrollY));
+    const place = await position();
+    expect(place).toBeGreaterThan(300);
+
+    await stocka.line('AAPL').getByRole('link').click();
+    await stocka.expectQuote('Apple Inc.', '273.55');
+    expect(await position()).toBe(0);
+    await page.goBack();
+    await expect(stocka.line('AAPL')).toBeInViewport();
+    expect(await position()).toBe(place);
+    await page.goForward();
+    await stocka.expectQuote('Apple Inc.', '273.55');
+    expect(await position()).toBe(0);
+  });
+
   test('can be emptied without a mouse, and filled again', async ({ page, stocka }) => {
     await stocka.open();
     await expect(stocka.line('AAPL').locator('.price')).toHaveText(/273\.55/);

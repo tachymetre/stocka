@@ -307,7 +307,7 @@ app-watchlist > button {
 .watchlist a {
   flex: 1;
   min-width: 0;
-  height: 44px;
+  min-height: 44px;
   padding-left: 12px;
   color: var(--ink);
   text-decoration: none;
@@ -388,7 +388,7 @@ app-watchlist > button {
   .watchlist a {
     grid-template: 'symbol trend price' 'name trend change' / minmax(0, 1fr) 72px 7.5rem;
     align-content: center;
-    height: 60px;
+    min-height: 60px;
   }
 }
 
