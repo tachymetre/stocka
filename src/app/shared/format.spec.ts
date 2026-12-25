@@ -3,6 +3,7 @@ import { at } from '../../testing/sample-bars';
 import {
   changeArrow,
   formatBarTime,
+  formatChange,
   formatCompact,
   formatDate,
   formatDateTime,
@@ -13,6 +14,11 @@ import {
 } from './format';
 
 describe('format', () => {
+  it('changes: with a sign for the direction, and a dash when nobody knows', () => {
+    const changes = [0.0312, -0.5, 0, null].map(formatChange);
+    expect(changes).toEqual(['▲ 3.12%', '▼ 50.00%', '■ 0.00%', '–']);
+  });
+
   it.each([
     [1234.5, 2, '1,234.50'],
     [1.1782, 4, '1.1782'],

@@ -17,6 +17,9 @@ export class Stocka {
   readonly chart: Locator;
   readonly strip: Locator;
   readonly history: Locator;
+  /** The button that puts a stock on the watchlist, and the lines of that list. */
+  readonly watch: Locator;
+  readonly watched: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -28,6 +31,8 @@ export class Stocka {
     this.chart = page.getByRole('slider', { name: /^Price chart of / });
     this.strip = page.locator('.chart-strip');
     this.history = page.getByRole('region', { name: 'Price history' });
+    this.watch = page.getByRole('button', { name: 'Watch', exact: true });
+    this.watched = page.getByRole('list', { name: 'Watchlist' }).getByRole('listitem');
   }
 
   /** Opens a page and waits until the application has taken over. */
@@ -89,6 +94,20 @@ export class Stocka {
     await expect(this.price).toHaveText(price);
     await expect(this.page.locator('app-quote-page')).toHaveAttribute('aria-busy', 'false');
     expect(await this.isDrawn()).toBe(true);
+  }
+
+  /** The line of a stock on the watchlist. */
+  line(symbol: string): Locator {
+    return this.watched.filter({ has: this.page.getByText(symbol, { exact: true }) });
+  }
+
+  /** What someone finds who has changed the list during an earlier visit. */
+  async saveWatchlist(...symbols: string[]): Promise<void> {
+    const saved = JSON.stringify(symbols.map((symbol) => ({ symbol, name: `${symbol} Inc.` })));
+    await this.page.addInitScript((saved) => {
+      const isFirstVisit = localStorage.getItem('stocka-watchlist') === null;
+      if (isFirstVisit) localStorage.setItem('stocka-watchlist', saved);
+    }, saved);
   }
 
   /** One of the values above the chart, or one of the key figures. */

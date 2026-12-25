@@ -13,7 +13,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test.use({ colorScheme });
 
     test('start page', async ({ page, stocka }) => {
+      await stocka.saveWatchlist('AAPL', 'MSFT', 'E500', 'NOPE');
       await stocka.open();
+      await expect(stocka.button('Try again')).toBeVisible();
+      await expect(stocka.line('AAPL').locator('.change')).toHaveText(/%/);
       await expectNoViolations(page);
     });
 
@@ -66,11 +69,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test('every stop of the Tab key has a name and a visible focus', async ({ page, stocka }) => {
-  await stocka.open('/?symbol=AAPL&compare=MSFT');
-  await stocka.expectQuote('Apple Inc.', '273.55');
-  await expect(stocka.button('Remove MSFT')).toBeVisible();
-  await stocka.field.focus();
+/** Goes through the page with the Tab key, and collects the names of everything that gets the focus. */
+async function tabThrough(page: Page): Promise<string[]> {
   const stops: string[] = [];
   for (let i = 0; i < 30; i++) {
     await page.keyboard.press('Tab');
@@ -90,10 +90,34 @@ test('every stop of the Tab key has a name and a visible focus', async ({ page, 
     });
     if (!stop) break;
     expect.soft(stop.isVisible, `focus on “${stop.name}”`).toBe(true);
-    stops.push(stop.name);
+    stops.push(stop.name.replace(/\s+/g, ' '));
   }
-  expect(stops).toEqual([
+  return stops;
+}
+
+test('every stop of the Tab key on the start page has a name and a visible focus', async ({ page, stocka }) => {
+  await stocka.saveWatchlist('AAPL', 'MSFT');
+  await stocka.open();
+  for (const symbol of ['AAPL', 'MSFT']) await expect(stocka.line(symbol).locator('.change')).toHaveText(/%/);
+  await expect(stocka.field).toBeFocused();
+  expect(await tabThrough(page)).toEqual([
     'Look up',
+    'compare Apple, Microsoft and Alphabet',
+    'AAPL AAPL Inc. 273.55 USD ▼ 1.58%',
+    'Remove AAPL from the watchlist',
+    'MSFT MSFT Inc. 486.21 USD ▲ 0.17%',
+    'Remove MSFT from the watchlist',
+  ]);
+});
+
+test('every stop of the Tab key on a stock’s page has a name and a visible focus', async ({ page, stocka }) => {
+  await stocka.open('/?symbol=AAPL&compare=MSFT');
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  await expect(stocka.button('Remove MSFT')).toBeVisible();
+  await stocka.field.focus();
+  expect(await tabThrough(page)).toEqual([
+    'Look up',
+    '★ Watch',
     '1D',
     '5D',
     '1M',
@@ -126,13 +150,16 @@ test('a screen reader hears about the new stock', async ({ page, stocka }) => {
   await expect(status).toHaveText('Microsoft Corporation, 486.21 USD, compared with AAPL');
 });
 
-test('text can grow to twice its size', async ({ page, stocka }) => {
+for (const [name, path, last] of [
+  ['the start page', '/', '88,012.40'],
+  ['a stock’s page', '/?symbol=AAPL', '4.012T'],
+] as const) test(`text on ${name} can grow to twice its size`, async ({ page, stocka }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await stocka.open('/?symbol=AAPL');
-  await stocka.expectQuote('Apple Inc.', '273.55');
+  await stocka.open(path);
+  await expect(page.getByText(last)).toBeVisible();
   await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
   const cutOff = await page.evaluate(() =>
-    [...document.querySelectorAll('button, dt, dd, h1, h2, [data-testid=price]')]
+    [...document.querySelectorAll('button, dt, dd, h1, h2, strong, .price, .change')]
       .filter((element) => element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== 'inline')
       .map((element) => element.textContent?.trim()),
   );

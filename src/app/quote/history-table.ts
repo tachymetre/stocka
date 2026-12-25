@@ -6,9 +6,8 @@ import { visibleBars } from '../chart/viewport';
 import { download, toCsv } from '../shared/csv';
 import type { Cell } from '../shared/csv';
 import {
-  changeArrow,
   formatBarTime,
-  formatPercent,
+  formatChange,
   formatPrice,
   formatWhole,
 } from '../shared/format';
@@ -120,7 +119,7 @@ export class HistoryTable {
         low: formatPrice(bars.low[index], decimals),
         close: formatPrice(bars.close[index], decimals),
         direction: change ?? 0,
-        change: change === null ? '–' : `${changeArrow(change)} ${formatPercent(change)}`,
+        change: formatChange(change),
         volume: formatWhole(bars.volume[index]),
       };
     });
