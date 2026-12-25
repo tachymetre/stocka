@@ -53,6 +53,9 @@ npm run serve
 
 - **Look up** stocks, funds, indices, currencies and cryptocurrencies by symbol or company name,
   with suggestions while typing.
+- **Watchlist** on the start page: each stock with its price, the change of the day and a tiny chart
+  of the past year. The button "Watch" on the page of a stock adds it. The list is saved in the
+  browser, so it needs no account.
 - **Eight time frames** from one day to the full history, as a line or as candles.
 - **Compare** up to four stocks in one chart, in percent and across time zones.
 - **Linear or logarithmic scale.** On the second one, the same height is always the same change in
@@ -65,6 +68,11 @@ npm run serve
 - **Price history** as a table that follows the chart, and CSV downloads of what is on screen.
 - **Links** for each stock and time frame, Back and Forward, and links that open in new tabs.
 - **Dark mode, phones and screen readers.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/watchlist-dark.webp">
+  <img src="docs/watchlist-light.webp" width="750" alt="The start page with a watchlist: nine stocks, funds, indices and currencies, each with a tiny chart of the past year, its price and the change of the day">
+</picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/compare-dark.webp">
@@ -89,9 +97,9 @@ Compared with the version before the rewrite, which drew SVG charts with D3 and 
 
 |                                                     | Before  | After   |
 | --------------------------------------------------- | ------- | ------- |
-| Start page on a slow phone, until it can be read    | 1160 ms | 270 ms  |
-| Download for the start page                         | 125 KB  | 65 KB   |
-| JavaScript and CSS after unpacking                  | 522 KB  | 201 KB  |
+| Start page on a slow phone, until it can be read    | 1160 ms | 280 ms  |
+| Download for the start page                         | 125 KB  | 70 KB   |
+| JavaScript and CSS after unpacking                  | 522 KB  | 209 KB  |
 | Show the full history (46 years, 12,000 days)       | 204 ms  | 20 ms   |
 | One step of zooming in the full history             | 52 ms   | 1.8 ms  |
 
@@ -103,7 +111,9 @@ and Enter, a new stock was on screen after 31 ms; with 150 ms in between, after 
 at 60 frames per second, no matter how many days are visible.
 
 [Lighthouse](https://developer.chrome.com/docs/lighthouse/) gives 100 of 100 points in every
-category, both for the start page and for a stock, on a phone and on a desktop.
+category, both for the start page and for a stock, on a phone and on a desktop. There is one
+exception: a stock on a phone gets 98 to 100 points for speed, because Lighthouse also counts the
+full history, which the page loads in the background.
 
 <details>
 <summary>How this was measured</summary>
@@ -126,10 +136,10 @@ of prices.
 ## Why it is fast
 
 **The page is there before the application.** The start page is prerendered with its styles inside,
-so the first response can be painted. A tiny inline script requests the prices of a linked stock
-while the browser is still downloading the application, so they can be part of its first picture.
-Typing and pressing Enter work from the first moment, too, because the search box is a plain HTML
-form.
+so the first response can be painted. A tiny inline script requests the prices of the watchlist or of
+a linked stock while the browser is still downloading the application, so they can be part of its
+first picture. Typing and pressing Enter work from the first moment, too, because the search box is a
+plain HTML form.
 
 **The script is compiled while it downloads.** Usually, a browser compiles each function when it is
 first called. A comment in the first line, which the server adds, makes Chrome do all of that in the
@@ -139,6 +149,11 @@ background. With a four times slower processor, a linked stock is on screen afte
 **Most of the work is done before Enter.** As soon as the letters in the search box could be a
 symbol, the server asks Yahoo for its chart, together with the suggestions. And the page for the
 first stock is built while the start page has nothing to do, so a lookup only has to fill it in.
+
+**The whole watchlist is one request.** The answer has a line for each stock, and each line leaves
+the server as soon as it is ready, so a slow stock keeps nobody waiting. With the real Yahoo and
+nothing in memory, six stocks are there after 0.4 seconds and a full list of 30 after less than one.
+By then, the server also has all their charts in memory, ready for the next click.
 
 **The chart is a canvas.** It has no element per bar, draws at most once per frame, and combines the
 days that share a pixel into their high and low. That is why 46 years cost about as much as one, and
@@ -159,7 +174,7 @@ the browser as well: both averages and the RSI of 46 years take 0.3 ms.
 once, and refresh it in the background. When ten people ask for the same stock at the same time,
 Yahoo is asked once. A remembered answer leaves the server in less than half a millisecond.
 
-**No library without a reason.** The whole application is 61 KB compressed. These are the things it
+**No library without a reason.** The whole application is 63 KB compressed. These are the things it
 does without, and what each of them added in an experiment (compressed):
 
 | Left out                    | Would have added | Instead                                       |
@@ -182,7 +197,7 @@ server/        Node server: API, cache, compression, static files
 shared/        what both sides agree on: the API and the compact price format
 src/app/
   chart/         the canvas chart engine and its Angular component
-  data/          requests, memory, and the store that drives the page
+  data/          requests, memory, and the stores behind the page and the watchlist
   quote/         headline, key figures, price history
   search/        search box and links
 testing/       a simulated Yahoo for tests and for working offline
@@ -207,7 +222,7 @@ price below zero, like that of oil in April 2020, has no logarithm. The chart sh
 
 ## Tests
 
-`npm test` runs more than 600 tests in about ten seconds:
+`npm test` runs more than 700 tests in about ten seconds:
 
 - **Unit tests** for all calculations. Some of them do not check examples but rules, with a hundred
   or more random cases each: zooming never leaves the data, decoding returns what was encoded,
@@ -218,7 +233,7 @@ price below zero, like that of oil in April 2020, has no logarithm. The chart sh
   misbehaves: it hangs, breaks off in the middle of an answer, limits requests, sends HTML instead
   of data, and lets sessions expire.
 
-`npm run e2e` runs about 175 tests in about a minute, against the production build in a real
+`npm run e2e` runs almost 200 tests in about a minute, against the production build in a real
 browser. The first time, get that browser with `npx playwright install chromium`. The main flows were
 also compared in Firefox 162 and WebKitGTK 2.52, which shares its engine with Safari: every value on
 the page was the same.
@@ -230,6 +245,7 @@ GitHub runs all of these tests for every pull request and every change of `maste
 | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | [smoke](e2e/smoke.spec.ts)                               | Every example opens, nothing is loaded from elsewhere, readable without scripts   |
 | [lookup](e2e/lookup.spec.ts)                             | The way from a ticker to all its figures, suggestions, links, history             |
+| [watchlist](e2e/watchlist.spec.ts)                       | The same numbers as on the pages of the stocks, other tabs, slow stocks           |
 | [chart](e2e/chart.spec.ts)                               | Time frames, every way to zoom and move, values, candles, both scales, dark mode  |
 | [compare](e2e/compare.spec.ts)                           | Several stocks in one chart: the same numbers as on their own pages, time zones   |
 | [indicators](e2e/indicators.spec.ts)                     | Averages and RSI, calculated again from the raw prices, and their menu            |
