@@ -231,6 +231,71 @@ describe('the prices', () => {
     expect(store.problems().has('SPY')).toBe(false);
   });
 
+  describe('when someone follows them', () => {
+    const NOW = Date.UTC(2026, 11, 23, 16);
+    const OPEN = { start: NOW / 1000 - 3_600, end: NOW / 1000 + 3_600 };
+    const CLOSED = { start: OPEN.start - 80_000, end: OPEN.end - 80_000 };
+    let store: WatchlistStore;
+
+    beforeEach(async () => {
+      vi.spyOn(Date, 'now').mockReturnValue(NOW);
+      for (const { symbol } of EXAMPLES) {
+        server.overview(sampleOverview({ symbol, session: symbol === '^GSPC' ? CLOSED : OPEN }));
+      }
+      store = open();
+      await store.load();
+    });
+
+    it('are asked for again at once, but only where the exchange is open', async () => {
+      server.overview(sampleOverview({ symbol: 'MSFT', price: 490, session: OPEN }));
+      expect(await store.refresh()).toBe(true);
+      expect(asked().at(-1)).toEqual(examples.filter((symbol) => symbol !== '^GSPC'));
+      expect(server.liveRequests).toHaveLength(1);
+      expect(store.overviews().get('MSFT')!.price).toBe(490);
+      expect(store.sessions()).toHaveLength(EXAMPLES.length);
+    });
+
+    it('stay the same objects when they are the same prices', async () => {
+      const before = store.overviews();
+      await store.refresh();
+      expect(store.overviews()).toBe(before);
+    });
+
+    it('are all asked for when every exchange is closed, because a new day may have begun', async () => {
+      vi.spyOn(Date, 'now').mockReturnValue(NOW + 24 * 3_600_000);
+      await store.refresh();
+      expect(asked().at(-1)).toEqual(examples);
+    });
+
+    it('say so when that fails, without flickering', async () => {
+      server.failOverview('SPY', 'timeout');
+      server.failOverview('NVDA', 'timeout');
+      store.add(NVIDIA);
+      await store.load();
+      expect(Object.fromEntries(store.problems())).toEqual({ NVDA: 'failed' });
+
+      const problems = store.problems();
+      expect(await store.refresh()).toBe(false);
+      expect(store.problems()).toBe(problems);
+      // What failed before is asked for as well, and may work this time.
+      expect(asked().at(-1)).toContain('NVDA');
+      expect(store.overviews().get('SPY')!.price).toBe(273.5);
+
+      server.overview(sampleOverview({ symbol: 'NVDA', session: OPEN }));
+      server.overview(sampleOverview({ symbol: 'SPY', session: OPEN }));
+      expect(await store.refresh()).toBe(true);
+      expect(store.problems().size).toBe(0);
+      expect(store.overviews().has('NVDA')).toBe(true);
+    });
+
+    it('do not need a request when there is nothing on the list', async () => {
+      for (const symbol of examples) store.remove(symbol);
+      const before = server.requests.length;
+      expect(await store.refresh()).toBe(true);
+      expect(server.requests).toHaveLength(before);
+    });
+  });
+
   it.each([
     ['cannot be reached', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['answers with something else', () => new Response('<html>', { status: 502 })],

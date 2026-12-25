@@ -1,6 +1,6 @@
 import { Injector, Service, afterNextRender, computed, inject, signal } from '@angular/core';
 import { SYMBOL_PATTERN, normalizeSymbol } from '../../../shared/api';
-import type { Quote, QuoteDetails, SearchMatch } from '../../../shared/api';
+import type { Dataset, Quote, QuoteDetails, SearchMatch } from '../../../shared/api';
 import { appendBars } from '../../../shared/bars';
 import type { Bars, ClockOffsets } from '../../../shared/bars';
 import type { ChartData } from '../chart/chart-data';
@@ -18,6 +18,7 @@ import { lookupUrl, readCompared, readLookup } from './lookup';
 import type { Lookup } from './lookup';
 import { MarketApi, MarketError } from './market-api';
 import type { Chart } from './market-api';
+import { tradedNow } from './trading-hours';
 
 /** The chart on screen. */
 export interface ShownChart {
@@ -38,6 +39,7 @@ export type Details =
   | { readonly state: 'failed' };
 
 const LOADING: Details = { state: 'loading' };
+const MINUTE = 60;
 const DAY = 86_400;
 
 /**
@@ -84,6 +86,15 @@ export class QuoteStore {
   readonly alternatives = this.#alternatives.asReadonly();
   /** Milliseconds from the last lookup until its chart was drawn. */
   readonly answeredIn = this.#answeredIn.asReadonly();
+
+  /** The trading hours of every stock on the page. */
+  readonly sessions = computed(() => {
+    const quote = this.#quote();
+    const lookup = this.#lookup();
+    if (!quote || !lookup) return [];
+    const dataset = newestBars(lookup.frame);
+    return [quote.session, ...this.comparison.symbols().map((symbol) => this.comparison.sessionOf(symbol, dataset))];
+  });
 
   readonly isLoading = computed(() => {
     const lookup = this.#lookup();
@@ -146,6 +157,35 @@ export class QuoteStore {
   changeFrame(frame: TimeFrame): void {
     const lookup = this.#lookup();
     if (lookup) this.lookUp(lookup.symbol, frame);
+  }
+
+  /**
+   * Asks for news about everything on the page that is traded right now, and changes nothing
+   * else. Returns false when that fails.
+   */
+  async refresh(): Promise<boolean> {
+    const lookup = this.#lookup();
+    const quote = this.#quote();
+    if (!lookup || !quote || this.isLoading()) return true;
+    const { symbol, frame } = lookup;
+    const dataset = newestBars(frame);
+    const symbols = [symbol, ...this.comparison.symbols()];
+    const sessionOf = (each: string) =>
+      each === symbol ? quote.session : this.comparison.sessionOf(each, dataset);
+    const traded = tradedNow(symbols, sessionOf, Date.now() / 1000);
+    // When all exchanges are closed, a new day may have begun without anyone knowing its hours.
+    const asked = traded.length > 0 ? traded : symbols;
+
+    void this.#refreshDetails(lookup);
+    const answers = await Promise.allSettled(
+      asked.map((each) => this.#api.refreshChart(each, dataset)),
+    );
+    // One step for all of them, so that the chart is only drawn once.
+    if (this.#lookup() === lookup) {
+      this.comparison.update();
+      this.#present(lookup, 0);
+    }
+    return answers.every(({ status }) => status === 'fulfilled');
   }
 
   retry(): void {
@@ -240,7 +280,10 @@ export class QuoteStore {
     // Never mix two stocks: the headline waits for the chart, unless there will not be one.
     if (!recent || !(isComplete || this.#chartError())) return false;
 
-    this.#quote.set(recent.quote);
+    // Two answers can be some seconds apart, but headline and chart must not contradict each other.
+    const isNewer = own && own.quote.time > recent.quote.time - MINUTE;
+    const quote = isNewer ? own.quote : recent.quote;
+    this.#quote.set(quote);
     if (!isComplete) {
       this.#chart.set(null);
       return true;
@@ -251,7 +294,7 @@ export class QuoteStore {
     const isUpdate = shown?.lookup === lookup;
     if (isUpdate && sameItems(shown.sources, sources)) return true;
     const bars = own?.bars ?? (full ? appendBars(full.bars, recent.bars) : recent.bars);
-    const data = toChartData(frame, bars, recent.quote);
+    const data = toChartData(frame, bars, quote);
     const view = viewportFor(frame, data.time);
     this.#chart.set({ lookup, data, view, sources, offsets: own?.offsets });
     if (!isUpdate) this.#measure(startedAt);
@@ -267,6 +310,13 @@ export class QuoteStore {
       () => (known ? ({ state: 'ready', value: known } as const) : ({ state: 'failed' } as const)),
     );
     if (this.#awaited === request) this.#details.set(details);
+  }
+
+  async #refreshDetails(lookup: Lookup): Promise<void> {
+    const known = this.#api.peekDetails(lookup.symbol);
+    if (this.#details().state !== 'ready' || !known) return;
+    const value = await this.#api.refreshDetails(lookup.symbol).catch(() => known);
+    if (this.#lookup() === lookup && value !== known) this.#details.set({ state: 'ready', value });
   }
 
   #fail(lookup: Lookup, error: MarketError): void {
@@ -314,6 +364,11 @@ export class QuoteStore {
       { injector: this.#injector },
     );
   }
+}
+
+/** The bars that change while a market is open. The rest of the history stays as it is. */
+function newestBars(frame: TimeFrame): Dataset {
+  return isDaily(frame) ? '1y' : datasetFor(frame);
 }
 
 function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {
