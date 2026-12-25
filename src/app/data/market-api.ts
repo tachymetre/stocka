@@ -117,10 +117,7 @@ export class MarketApi {
   }
 
   /** Hands on a line for each of these stocks, as soon as it is there. */
-  async overviews(
-    symbols: readonly string[],
-    onLine: (line: OverviewLine) => void,
-  ): Promise<void> {
+  async overviews(symbols: readonly string[], onLine: (line: OverviewLine) => void): Promise<void> {
     const url = `/api/overview?symbols=${encodeURIComponent(symbols.join(','))}`;
     const signal = AbortSignal.timeout(TIMEOUT_MS);
     const { ok, body } = await (takeEarlyList(url) ?? fetch(url, { signal }));

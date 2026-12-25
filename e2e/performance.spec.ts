@@ -68,7 +68,7 @@ for (const [name, ...watched] of [['the examples'], ['somebody’s own list', 'B
 
 for (const [name, path, ...watched] of [
   ['start page', '/'],
-  ['own watchlist', '/', 'BRK-B', 'NOPE', 'AAPL'],
+  ['own watchlist', '/', 'BRK-A', 'NOPE', 'AAPL'],
   ['linked stock', '/?symbol=AAPL'],
   ['linked time frame', '/?symbol=AAPL&range=5d'],
   ['linked comparison', '/?symbol=AAPL&compare=MSFT+GOOG+SPY'],

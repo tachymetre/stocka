@@ -90,7 +90,9 @@ export class FakeServer {
   constructor() {
     vi.stubGlobal('fetch', async (url: string) => {
       this.requests.push(url);
-      if (url.startsWith('/api/overview?')) return this.#answerOverviews?.() ?? this.#sendOverviews(url);
+      if (url.startsWith('/api/overview?')) {
+        return this.#answerOverviews?.() ?? this.#sendOverviews(url);
+      }
       const answer = this.#answers.get(url);
       return answer ? answer() : failure('not_found', 404);
     });

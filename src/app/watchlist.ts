@@ -4,6 +4,9 @@ import { WatchlistStore } from './data/watchlist-store';
 import { LookupLink } from './search/lookup-link';
 import { formatChange, formatPrice } from './shared/format';
 
+/** The rest of a line without prices, or while they are on their way. */
+const NO_PRICES = { currency: '', change: 0, changeText: '', trend: '', path: '' };
+
 /** Someone's own stocks, with their prices and a tiny chart of the past year. */
 @Component({
   selector: 'app-watchlist',
@@ -26,8 +29,9 @@ import { formatChange, formatPrice } from './shared/format';
           @for (row of rows(); track row.symbol) {
             <li>
               <a [appLookup]="row.symbol">
-                <strong>{{ row.symbol }}</strong
-                >&ngsp;<span class="name muted">{{ row.name }}</span>
+                <strong>{{ row.symbol }}</strong>
+                &ngsp;
+                <span class="name muted">{{ row.name }}</span>
                 @if (row.path) {
                   <svg
                     class="trend"
@@ -70,8 +74,7 @@ export class Watchlist {
     this.store.stocks().map(({ symbol, name }) => {
       const overview = this.store.overviews().get(symbol);
       if (!overview) {
-        const price = this.store.problems().get(symbol) ?? '';
-        return { symbol, name, price, currency: '', change: 0, changeText: '', trend: '', path: '' };
+        return { ...NO_PRICES, symbol, name, price: this.store.problems().get(symbol) ?? '' };
       }
       const { price, previousClose, decimals, currency, trend } = overview;
       const change = relativeChange(price, previousClose);

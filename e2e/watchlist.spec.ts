@@ -5,7 +5,9 @@ const EXAMPLES = ['AAPL', 'MSFT', 'GOOG', 'SPY', '^GSPC', 'BTC-USD'];
 test.describe('the watchlist', () => {
   test('has the same prices and changes as the pages of its stocks', async ({ page, stocka }) => {
     await stocka.open();
-    await expect(stocka.watched).toHaveText(EXAMPLES.map((symbol) => new RegExp(`^\\s*${symbol.replace('^', '\\^')} `)));
+    await expect(stocka.watched).toHaveText(
+      EXAMPLES.map((symbol) => new RegExp(`^\\s*${symbol.replace('^', '\\^')} `)),
+    );
     const lines: Record<string, { price: string; change: string }> = {};
     for (const symbol of EXAMPLES) {
       const line = stocka.line(symbol);
@@ -74,13 +76,17 @@ test.describe('the watchlist', () => {
     await page.waitForLoadState('networkidle');
     await context.setOffline(true);
     await page.goBack();
-    await expect(stocka.line('BTC-USD').locator('.price')).toHaveText(/88,012\.40/, { timeout: 1_000 });
+    await expect(stocka.line('BTC-USD').locator('.price')).toHaveText(/88,012\.40/, {
+      timeout: 1_000,
+    });
     await expect(stocka.button('Try again')).toHaveCount(0);
   });
 
   test('is the same in every tab', async ({ context, page, stocka }) => {
     await stocka.open();
-    const other = new (stocka.constructor as new (page: unknown) => typeof stocka)(await context.newPage());
+    const other = new (stocka.constructor as new (page: unknown) => typeof stocka)(
+      await context.newPage(),
+    );
     await other.open('/?symbol=BRK-B');
     await other.expectQuote('Berkshire Hathaway Inc.', '502.30');
     await other.watch.click();
@@ -131,7 +137,9 @@ test.describe('the watchlist', () => {
 });
 
 test.describe('when the watchlist has a problem', () => {
-  test('a slow stock keeps nobody waiting, and a failed one gets another chance', async ({ stocka }) => {
+  test('a slow stock keeps nobody waiting, and a failed one gets another chance', async ({
+    stocka,
+  }) => {
     // The simulated Yahoo never answers for the first one, and its server has an error for the second.
     await stocka.saveWatchlist('EHANG', 'E500', 'NOPE', 'AAPL');
     await stocka.open();
@@ -146,13 +154,18 @@ test.describe('when the watchlist has a problem', () => {
     await expect(stocka.line('AAPL').locator('.price')).toHaveText(/273\.55/);
   });
 
-  test('a server that cannot be reached is no reason to lose the list', async ({ page, stocka }) => {
+  test('a server that cannot be reached is no reason to lose the list', async ({
+    page,
+    stocka,
+  }) => {
     await page.route('**/api/overview?*', (route) => route.abort());
     await stocka.open();
-    for (const symbol of EXAMPLES) await expect(stocka.line(symbol).locator('.price')).toHaveText(/failed/);
+    for (const symbol of EXAMPLES)
+      await expect(stocka.line(symbol).locator('.price')).toHaveText(/failed/);
     await page.unroute('**/api/overview?*');
     await stocka.button('Try again').click();
-    for (const symbol of EXAMPLES) await expect(stocka.line(symbol).locator('.change')).toHaveText(/%/);
+    for (const symbol of EXAMPLES)
+      await expect(stocka.line(symbol).locator('.change')).toHaveText(/%/);
     await expect(stocka.button('Try again')).toHaveCount(0);
   });
 

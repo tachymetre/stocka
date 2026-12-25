@@ -25,32 +25,50 @@ async function update(): Promise<void> {
 }
 
 const lines = () => [...page.nativeElement.querySelectorAll('li')] as HTMLElement[];
-const line = (symbol: string) => lines().find((line) => textOf(line.querySelector('strong')) === symbol)!;
+const line = (symbol: string) =>
+  lines().find((line) => textOf(line.querySelector('strong')) === symbol)!;
 const symbols = () => lines().map((line) => textOf(line.querySelector('strong')));
-const removeButton = (symbol: string) => find(page, 'button', `Remove ${symbol} from the watchlist`);
+const removeButton = (symbol: string) =>
+  find(page, 'button', `Remove ${symbol} from the watchlist`);
 
 describe('Watchlist', () => {
   it('shows every stock with its price, the change of the day and the past year', async () => {
-    server.overview(sampleOverview({ symbol: 'MSFT', price: 1_486.2, previousClose: 1_500, trend: [100, 50, 0] }));
+    server.overview(
+      sampleOverview({ symbol: 'MSFT', price: 1_486.2, previousClose: 1_500, trend: [100, 50, 0] }),
+    );
     server.overview(sampleOverview({ symbol: 'GOOG', previousClose: null, trend: [50, 50] }));
-    server.overview(sampleOverview({ symbol: 'BTC-USD', price: 0.0712, previousClose: 0.0712, decimals: 4, currency: 'EUR', trend: [] }));
+    server.overview(
+      sampleOverview({
+        symbol: 'BTC-USD',
+        price: 0.0712,
+        previousClose: 0.0712,
+        decimals: 4,
+        currency: 'EUR',
+        trend: [],
+      }),
+    );
     await open();
     expect(textOf(line('AAPL').querySelector('a'))).toBe('AAPL Apple Inc. 273.50 USD ▲ 1.30%');
-    expect(textOf(line('MSFT').querySelector('a'))).toBe('MSFT Microsoft Corporation 1,486.20 USD ▼ 0.92%');
+    expect(textOf(line('MSFT').querySelector('a'))).toBe(
+      'MSFT Microsoft Corporation 1,486.20 USD ▼ 0.92%',
+    );
     expect(textOf(line('GOOG').querySelector('a'))).toBe('GOOG Alphabet Inc. 273.50 USD –');
-    expect(textOf(line('BTC-USD').querySelector('a'))).toBe('BTC-USD Bitcoin USD 0.0712 EUR ■ 0.00%');
-    expect(['AAPL', 'MSFT', 'GOOG'].map((symbol) => line(symbol).querySelector('.change')!.className)).toEqual([
-      'change up',
-      'change down',
-      'change',
-    ]);
+    expect(textOf(line('BTC-USD').querySelector('a'))).toBe(
+      'BTC-USD Bitcoin USD 0.0712 EUR ■ 0.00%',
+    );
+    expect(
+      ['AAPL', 'MSFT', 'GOOG'].map((symbol) => line(symbol).querySelector('.change')!.className),
+    ).toEqual(['change up', 'change down', 'change']);
 
-    const trendOf = (symbol: string) => line(symbol).querySelector('svg')?.getAttribute('aria-label');
+    const trendOf = (symbol: string) =>
+      line(symbol).querySelector('svg')?.getAttribute('aria-label');
     expect(trendOf('AAPL')).toBe('Up in one year');
     expect(trendOf('MSFT')).toBe('Down in one year');
     expect(trendOf('GOOG')).toBe('No change in one year');
     expect(trendOf('BTC-USD')).toBeUndefined();
-    expect(line('AAPL').querySelector('path')!.getAttribute('d')).toBe('M0.0 80L25.0 100L50.0 40L75.0 0L100.0 20');
+    expect(line('AAPL').querySelector('path')!.getAttribute('d')).toBe(
+      'M0.0 80L25.0 100L50.0 40L75.0 0L100.0 20',
+    );
   });
 
   it('has a place for every price before the first one arrives', () => {
@@ -130,7 +148,9 @@ describe('Watchlist', () => {
     localStorage.setItem('stocka-watchlist', JSON.stringify([{ symbol: 'NVDA', name: 'NVIDIA' }]));
     window.dispatchEvent(new StorageEvent('storage', { key: 'stocka-watchlist' }));
     await update();
-    expect(lines().map((line) => textOf(line.querySelector('a')))).toEqual(['NVDA NVIDIA 999.00 USD ▲ 270.00%']);
+    expect(lines().map((line) => textOf(line.querySelector('a')))).toEqual([
+      'NVDA NVIDIA 999.00 USD ▲ 270.00%',
+    ]);
   });
 
   it('writes a name from the storage into the page as text, never as HTML', async () => {
