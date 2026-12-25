@@ -8,12 +8,16 @@ import { LookupLink } from './lookup-link';
 @Component({
   selector: 'app-test-page',
   imports: [LookupLink],
-  template: `<a appLookup="^GSPC">S&amp;P 500</a>`,
+  template: `
+    <a appLookup="^GSPC">S&amp;P 500</a>
+    <a appLookup="AAPL" [compared]="['MSFT', '^GSPC']">Apple and others</a>
+  `,
 })
 class TestPage {}
 
 let server: FakeServer;
 let store: QuoteStore;
+let page: ReturnType<typeof render<TestPage>>;
 let link: HTMLAnchorElement;
 
 beforeEach(() => {
@@ -21,7 +25,8 @@ beforeEach(() => {
   server = new FakeServer();
   server.stock({ symbol: '^GSPC' });
   store = TestBed.inject(QuoteStore);
-  link = find<HTMLAnchorElement>(render(TestPage), 'a');
+  page = render(TestPage);
+  link = find<HTMLAnchorElement>(page, 'a');
 });
 
 /** Clicks the link and tells whether the browser would have followed it. */
@@ -58,5 +63,16 @@ describe('LookupLink', () => {
   it.each(['pointerenter', 'focus'])('fetches the prices on %s', (type) => {
     link.dispatchEvent(new Event(type));
     expect(server.requests).toEqual([chartUrl('^GSPC', '1y')]);
+  });
+
+  it('can lead to several stocks in one chart', async () => {
+    link = find<HTMLAnchorElement>(page, 'a', 'Apple and others');
+    expect(link.getAttribute('href')).toBe('/?symbol=AAPL&compare=MSFT+%5EGSPC');
+    link.dispatchEvent(new Event('pointerenter'));
+    expect(server.requests).toEqual(['AAPL', 'MSFT', '^GSPC'].map((symbol) => chartUrl(symbol, '1y')));
+    expect(follows()).toBe(false);
+    expect(store.comparison.symbols()).toEqual(['MSFT', '^GSPC']);
+    expect(location.search).toBe('?symbol=AAPL&compare=MSFT+%5EGSPC');
+    await settle();
   });
 });

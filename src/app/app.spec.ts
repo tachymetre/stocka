@@ -51,6 +51,7 @@ describe('App', () => {
       '/?symbol=SPY',
       '/?symbol=%5EGSPC',
       '/?symbol=BTC-USD',
+      '/?symbol=AAPL&compare=MSFT+GOOG',
     ]);
     expect(document.title).toBe('Stocka');
   });

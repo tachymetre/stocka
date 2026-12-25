@@ -144,17 +144,21 @@ export class HistoryTable {
   protected save(): void {
     const chart = this.excerpt()?.chart;
     if (!chart) return;
-    const { bars, intraday } = chart.data;
+    const { bars, intraday, compared } = chart.data;
     const { first, end } = this.#range();
+    const others = compared.flatMap(({ symbol, close }) => (close ? [{ symbol, close }] : []));
+    const symbols = others.map(({ symbol }) => symbol);
     const stamp = (index: number) => {
       const iso = new Date(bars.time[index] * 1000).toISOString();
       return intraday ? iso.slice(0, 16).replace('T', ' ') : iso.slice(0, 10);
     };
-    const rows: Cell[][] = [['date', 'open', 'high', 'low', 'close', 'volume']];
+    const rows: Cell[][] = [['date', 'open', 'high', 'low', 'close', 'volume', ...symbols]];
     for (let i = end - 1; i >= first; i--) {
-      rows.push([stamp(i), bars.open[i], bars.high[i], bars.low[i], bars.close[i], bars.volume[i]]);
+      const prices = others.map(({ close }) => (Number.isNaN(close[i]) ? null : close[i]));
+      rows.push([stamp(i), bars.open[i], bars.high[i], bars.low[i], bars.close[i], bars.volume[i], ...prices]);
     }
     const days = [stamp(first), stamp(end - 1)].map((text) => text.slice(0, 10));
-    download(`${chart.lookup.symbol}_history_${days.join('_')}.csv`, toCsv(rows));
+    const names = [chart.lookup.symbol, ...symbols].join('_');
+    download(`${names}_history_${days.join('_')}.csv`, toCsv(rows));
   }
 }

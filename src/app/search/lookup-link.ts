@@ -4,8 +4,8 @@ import { lookupUrl } from '../data/lookup';
 import { QuoteStore } from '../data/quote-store';
 
 /**
- * A link to a stock: `<a appLookup="AAPL">`. It opens without loading the page
- * again and fetches the prices as soon as the pointer or the focus is on it.
+ * A link to a stock: `<a appLookup="AAPL">`, or to several in one chart. It opens without loading
+ * the page again and fetches the prices as soon as the pointer or the focus is on it.
  */
 @Directive({
   selector: 'a[appLookup]',
@@ -18,20 +18,21 @@ import { QuoteStore } from '../data/quote-store';
 })
 export class LookupLink {
   readonly symbol = input.required<string>({ alias: 'appLookup' });
+  readonly compared = input<readonly string[]>([]);
   readonly #store = inject(QuoteStore);
 
   protected readonly href = computed(() =>
-    lookupUrl({ symbol: this.symbol(), frame: DEFAULT_TIME_FRAME }),
+    lookupUrl({ symbol: this.symbol(), frame: DEFAULT_TIME_FRAME }, this.compared()),
   );
 
   protected open(event: MouseEvent): void {
     // Leave "open in a new tab" and its relatives to the browser.
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    this.#store.lookUp(this.symbol());
+    this.#store.lookUp(this.symbol(), undefined, this.compared());
   }
 
   protected prefetch(): void {
-    this.#store.prefetchSymbol(this.symbol());
+    for (const symbol of [this.symbol(), ...this.compared()]) this.#store.prefetchSymbol(symbol);
   }
 }
