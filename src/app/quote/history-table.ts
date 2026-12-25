@@ -11,8 +11,9 @@ import {
   formatPrice,
   formatWhole,
 } from '../shared/format';
+import { textScale } from '../shared/text-scale';
 
-/** Must match the row height in the styles. */
+/** In pixels, with the usual text size. */
 const ROW_HEIGHT = 32;
 const VISIBLE_ROWS = 12;
 /** Rows above and below the visible ones, so that fast scrolling does not show gaps. */
@@ -34,6 +35,7 @@ const SPARE_ROWS = 6;
     </div>
     <div
       class="history"
+      [style.--row]="rowHeight + 'px'"
       tabindex="0"
       role="region"
       aria-labelledby="history-title"
@@ -77,7 +79,7 @@ export class HistoryTable {
 
   protected readonly data = computed(() => this.excerpt()?.chart.data);
   readonly #lookup = computed(() => this.excerpt()?.chart.lookup);
-  protected readonly rowHeight = ROW_HEIGHT;
+  protected readonly rowHeight = Math.round(ROW_HEIGHT * textScale());
   protected readonly scrolledTo = signal(0);
 
   readonly #range = computed(() => {
@@ -94,13 +96,13 @@ export class HistoryTable {
   });
 
   protected readonly firstRow = computed(() => {
-    const row = Math.floor(this.scrolledTo() / ROW_HEIGHT) - SPARE_ROWS;
+    const row = Math.floor(this.scrolledTo() / this.rowHeight) - SPARE_ROWS;
     return Math.max(0, Math.min(row, this.count() - VISIBLE_ROWS - 2 * SPARE_ROWS));
   });
   readonly #lastRow = computed(() =>
     Math.min(this.count(), this.firstRow() + VISIBLE_ROWS + 2 * SPARE_ROWS),
   );
-  protected readonly spaceBelow = computed(() => (this.count() - this.#lastRow()) * ROW_HEIGHT);
+  protected readonly spaceBelow = computed(() => (this.count() - this.#lastRow()) * this.rowHeight);
 
   protected readonly rows = computed(() => {
     const data = this.data();

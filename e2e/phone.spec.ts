@@ -52,7 +52,7 @@ for (const width of [320, 360, 412]) {
   });
 }
 
-for (const width of [320, 412]) {
+for (const width of [320, 360, 412]) {
   test(`a watchlist with long names and prices fits into ${width} pixels`, async ({ page, stocka }) => {
     await page.setViewportSize({ width, height: 800 });
     await stocka.saveWatchlist('NIFTY_FIN_SERVICE.NS', 'BTC-USD', 'BRK-A', '7203.T', 'EURUSD=X');
@@ -60,6 +60,10 @@ for (const width of [320, 412]) {
     await expect(stocka.line('BTC-USD').locator('.price')).toHaveText(/88,012\.40/);
     await expect(stocka.line('BRK-A').locator('.price')).toHaveText(/753,450\.00/);
     expect(await overflow(page)).toBe(0);
+    for (const symbol of ['BTC-USD', 'BRK-A']) {
+      const text = stocka.line(symbol).locator('strong');
+      expect(await text.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
     for (const line of await stocka.watched.all()) {
       expect((await line.boundingBox())!.height).toBeLessThan(62);
       const [symbol, price, button] = await Promise.all(
