@@ -290,10 +290,10 @@ test.describe('the picture', () => {
       for (const [left, ratio] of [[3100, 2], [100, 1]]) {
         await moveTo(left);
         await expect.poll(() => page.evaluate(() => devicePixelRatio)).toBe(ratio);
+        const width = 1088 * ratio;
         for (const area of [stocka.chart, stocka.strip]) {
-          const { drawn, needed } = await area.locator('canvas').first().evaluate(size);
-          expect(needed).toBe(1088 * ratio);
-          expect(drawn).toBe(needed);
+          const canvas = area.locator('canvas').first();
+          await expect.poll(() => canvas.evaluate(size)).toEqual({ drawn: width, needed: width });
           expect(await stocka.isDrawn(area)).toBe(true);
         }
       }
