@@ -13,6 +13,7 @@ function sceneOf(bar: (index: number) => SampleBar, options: Partial<ChartData> 
     data,
     view: { from: 0, to: data.time.length },
     style: 'line',
+    isLog: false,
     theme: COLORS,
     ratio: 2,
     width: 1_000,
@@ -85,6 +86,7 @@ describe('createScene', () => {
       data: chartData(barsAt([])),
       view: { from: 0, to: 0 },
       style: 'line',
+      isLog: false,
       theme: COLORS,
       ratio: 1,
       width: 500,
@@ -92,6 +94,63 @@ describe('createScene', () => {
       axisWidth: 50,
     });
     expect(scene.high).toBeGreaterThan(scene.low);
+  });
+
+  describe('on a logarithmic scale', () => {
+    const LOG = { isLog: true };
+    const doubling = (i: number) => ({ close: 2 ** i, volume: 1 });
+    const heights = (scene: ReturnType<typeof sceneOf>, values: readonly number[]) =>
+      values.map((value) => yOf(scene, value) / scene.priceBottom);
+
+    it('turns steady growth into a straight line', () => {
+      const scene = sceneOf(doubling, {}, LOG);
+      const steps = times.map((_, i) => yOf(scene, 2 ** i) - yOf(scene, 2 ** (i + 1)));
+      for (const step of steps) expect(step).toBeCloseTo(steps[0]);
+      // With the same room above and below as on a linear scale.
+      expect(yOf(scene, 2 ** 16)).toBeCloseTo(scene.priceBottom - yOf(scene, 1));
+      const [top, bottom] = heights(sceneOf((i) => ({ close: 100 + i, volume: 1 })), [116, 100]);
+      expect(heights(scene, [2 ** 16, 1])).toEqual([expect.closeTo(top), expect.closeTo(bottom)]);
+    });
+
+    it('converts between prices and positions in both directions', () => {
+      const scene = sceneOf(doubling, {}, LOG);
+      for (const price of [1, 7.25, 60_000]) expect(valueAt(scene, yOf(scene, price))).toBeCloseTo(price);
+      expect(yOf(scene, scene.high)).toBeCloseTo(0);
+      expect(yOf(scene, scene.low)).toBeCloseTo(scene.priceBottom);
+    });
+
+    it('never reaches zero, however far the price fell', () => {
+      expect(sceneOf((i) => ({ close: 10 ** -i }), {}, LOG).low).toBeGreaterThan(0);
+    });
+
+    it('puts prices without a logarithm at the bottom', () => {
+      // On April 20, 2020, sellers of oil had to pay 37.63 dollars per barrel.
+      const oil = (i: number) => ({ close: i === 8 ? -37.63 : i === 9 ? 0 : 10 + i });
+      const scene = sceneOf(oil, {}, LOG);
+      expect(scene.low).toBeGreaterThan(9);
+      for (const price of [-37.63, 0]) expect(yOf(scene, price)).toBeCloseTo(scene.priceBottom);
+      expect(yOf(scene, NaN)).toBeNaN();
+      // And nothing else goes wrong if there is no other price, or the previous close was such a one.
+      expect(yOf(sceneOf(() => ({ close: -5 }), {}, LOG), -5)).toBeGreaterThan(0);
+      expect(sceneOf(oil, { reference: -37.63 }, LOG).low).toBe(scene.low);
+    });
+
+    it('puts a price that never moved in the middle', () => {
+      const scene = sceneOf(() => ({ close: 12.34 }), {}, LOG);
+      expect(yOf(scene, 12.34)).toBeCloseTo(scene.priceBottom / 2);
+      expect(scene.high / scene.low).toBeCloseTo(1.02, 3);
+    });
+
+    it('measures percentages by what is left of the money', () => {
+      const halved = times.map((_, i) => 80 * 0.5 ** (i / 16));
+      const compared = [comparedLine('LOSS', halved)];
+      const scene = sceneOf((i) => ({ close: 2 ** (i / 16) }), { compared }, LOG);
+      // Doubled is as far above the start as halved is below it.
+      const [doubled, start, half] = [100, 0, -50].map((value) => yOf(scene, value));
+      expect(start - doubled).toBeCloseTo(half - start);
+      expect(scene.low).toBeGreaterThan(-100);
+      expect(valueAt(scene, doubled)).toBeCloseTo(100);
+    });
   });
 
   describe('with indicators', () => {
@@ -107,6 +166,13 @@ describe('createScene', () => {
         expect(scene.low).toBeLessThan(60);
         expect(scene.high).toBeGreaterThan(style === 'candles' ? 117 : 116);
       }
+    });
+
+    it('does not mistake the rounding errors of an average for a movement', () => {
+      // Fifty times 12.34, divided by 50. The labels of such a tiny range would never come to an end.
+      const { low, high } = sceneOf(() => ({ close: 12.34 }), { averages: [average(12.339999999999996)] });
+      expect(low).toBeCloseTo(12.34 * 0.99);
+      expect(high).toBeCloseTo(12.34 * 1.01);
     });
 
     it('ignores an average that has not begun yet', () => {
@@ -187,6 +253,12 @@ describe('createScene', () => {
       const scene = sceneOf(rising, { compared: [comparedLine('MSFT', doubling)] }, { style: 'candles' });
       expect(scene.style).toBe('line');
       expect(scene.priceBottom).toBe(scene.volumeBottom);
+    });
+
+    it('gives stocks that never moved a scale around zero', () => {
+      const still = times.map(() => 0.7);
+      const { low, high } = sceneOf(() => ({ close: 10.1 }), { compared: [comparedLine('CASH', still)] });
+      expect([low, high].map((value) => Number(value.toFixed(6)))).toEqual([-1, 1]);
     });
 
     it('never leaves room for losing more than everything', () => {

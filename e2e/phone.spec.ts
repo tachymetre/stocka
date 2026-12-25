@@ -75,6 +75,17 @@ test('the menu with the indicators opens next to its button', async ({ page, sto
   expect(await overflow(page)).toBe(0);
 });
 
+test('a finger can change the scale without moving the chart', async ({ stocka }) => {
+  await stocka.open('/?symbol=AAPL&range=5y');
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  const range = await stocka.range();
+  const picture = await stocka.fingerprint();
+  await stocka.button('Log scale').tap();
+  await expect(stocka.button('Log scale')).toHaveAttribute('aria-pressed', 'true');
+  expect(await stocka.fingerprint()).not.toBe(picture);
+  expect(await stocka.range()).toEqual(range);
+});
+
 test('buttons are large enough for a finger', async ({ page, stocka }) => {
   await stocka.open('/?symbol=AAPL&compare=MSFT+GOOG');
   await stocka.expectQuote('Apple Inc.', '273.55');

@@ -49,10 +49,11 @@ export class Navigator {
     this.#canvas.height = Math.round(height * ratio);
   }
 
-  draw(data: ChartData, theme: Theme, ratio: number): void {
+  draw(data: ChartData, isLog: boolean, theme: Theme, ratio: number): void {
     this.#count = data.time.length;
     const { width, height } = this.#canvas;
-    if (width > 0 && height > 0) drawHistory(this.#context, { data, theme, ratio, width, height });
+    if (width === 0 || height === 0) return;
+    drawHistory(this.#context, { data, isLog, theme, ratio, width, height });
   }
 
   show(view: Viewport): void {

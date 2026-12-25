@@ -221,6 +221,28 @@ describe('normalizeChart', () => {
     expect(morning.quote).toMatchObject({ price: 11.8, previousClose: 11 });
   });
 
+  it('does not take the zeros of a money market fund for prices', () => {
+    // Yahoo has two rows for its latest day, and only the second one has a price.
+    const days = ['2026-12-22T14:30:00Z', '2026-12-23T14:30:00Z', '2026-12-24T01:04:00Z'];
+    const { bars, quote } = normalizeChart(
+      yahooChart({
+        meta: {
+          instrumentType: 'MONEYMARKET',
+          regularMarketPrice: 1,
+          regularMarketTime: utc('2026-12-24T01:04:00Z'),
+          regularMarketDayHigh: undefined,
+          regularMarketDayLow: undefined,
+          regularMarketVolume: undefined,
+        },
+        result: { timestamp: days.map(utc) },
+        quote: { open: [1, 0, 0], high: [1, 0, 0], low: [1, 0, 0], close: [1, null, 1], volume: [0, 0, 0] },
+      }),
+    );
+    const { open, high, low, close } = decodeBars(bars);
+    for (const column of [open, high, low, close]) expect([...column]).toEqual([1, 1]);
+    expect(quote).toMatchObject({ price: 1, open: null, dayLow: null });
+  });
+
   it('drops the empty rows Yahoo pads gaps with', () => {
     const { bars } = normalizeChart(
       yahooChart({ quote: { open: [10, null, 12], high: [11.5, null, 12.8], low: [9.5, null, 11.9], close: [11, null, 12.5], volume: [1000, null, 5000] } }),

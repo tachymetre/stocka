@@ -29,6 +29,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await stocka.expectQuote('Apple Inc.', '273.55');
       await expect(stocka.value('MSFT')).toContainText('%');
       await expect(stocka.value('NOPE')).toHaveText('no prices');
+      await stocka.button('Log scale').click();
       await expectNoViolations(page);
     });
 
@@ -109,6 +110,7 @@ test('every stop of the Tab key has a name and a visible focus', async ({ page, 
     'Compare with',
     'Remove MSFT',
     'Price chart of AAPL, compared with MSFT',
+    'Log scale',
     'Download CSV',
     'Download CSV',
     'history-title',
