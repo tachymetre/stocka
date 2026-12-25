@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, test } from './stocka';
+import { TRADING, expect, test } from './stocka';
 
 async function expectNoViolations(page: Page): Promise<void> {
   const { violations } = await new AxeBuilder({ page }).analyze();
@@ -33,6 +33,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(stocka.value('MSFT')).toContainText('%');
       await expect(stocka.value('NOPE')).toHaveText('no prices');
       await stocka.button('Log scale').click();
+      await expectNoViolations(page);
+    });
+
+    test('live prices, and paused ones', async ({ page, stocka }) => {
+      await stocka.setClock(TRADING);
+      await stocka.open('/?symbol=AAPL');
+      await stocka.expectQuote('Apple Inc.', '273.55');
+      await expect(stocka.live).toHaveAttribute('aria-pressed', 'true');
+      await expectNoViolations(page);
+      await stocka.live.click();
+      await expect(stocka.live).toHaveAttribute('aria-pressed', 'false');
       await expectNoViolations(page);
     });
 

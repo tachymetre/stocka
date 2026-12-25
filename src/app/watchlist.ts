@@ -58,9 +58,11 @@ const NO_PRICES = {
                   </svg>
                 }
                 <span class="price">
-                  <span [appFlash]="row.overview">{{ row.price }}</span>
-                  &ngsp;
-                  <span class="muted">{{ row.currency }}</span>
+                  @if (row.price) {
+                    <span [appFlash]="row.overview">{{ row.price }}</span>
+                    &ngsp;
+                    <span class="muted">{{ row.currency }}</span>
+                  }
                 </span>
                 <span class="change" [class.up]="row.change > 0" [class.down]="row.change < 0">
                   {{ row.changeText }}
