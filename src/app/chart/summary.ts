@@ -1,4 +1,3 @@
-import type { Bars } from '../../../shared/bars';
 import type { ChartData } from './chart-data';
 import { visibleBars } from './viewport';
 import type { Viewport } from './viewport';
@@ -42,6 +41,8 @@ export function summarizeRange(data: ChartData, view: Viewport): RangeSummary | 
 }
 
 /** Change of a bar against the one before, as a fraction; null for the first one. */
-export function changeAt(bars: Bars, index: number): number | null {
-  return relativeChange(bars.close[index], bars.close[index - 1]);
+export function changeAt({ bars, previousClose }: ChartData, index: number): number | null {
+  const { close } = bars;
+  const base = index === close.length - 1 ? previousClose : null;
+  return relativeChange(close[index], base ?? close[index - 1]);
 }

@@ -15,4 +15,9 @@ export interface ChartData {
   readonly decimals: number;
   /** The close before the first bar, drawn as a dashed line to compare with. For one-day charts. */
   readonly reference: number | null;
+  /**
+   * What the headline compares the last bar with, if that is the day of the current price. The bar
+   * before may be another: Yahoo leaves out days for a while, and currencies have other closes.
+   */
+  readonly previousClose: number | null;
 }

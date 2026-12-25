@@ -221,6 +221,25 @@ describe('QuoteStore', () => {
       expect(store.chart()!.data.reference).toBeNull();
     });
 
+    it('compares the latest day with the same price as the headline', async () => {
+      const base = async () => {
+        await settle();
+        return store.chart()!.data.previousClose;
+      };
+      store.lookUp('AAPL');
+      expect(await base()).toBe(270);
+      store.changeFrame('max');
+      expect(await base()).toBe(270);
+      // The bars of a day are compared with each other.
+      store.changeFrame('1d');
+      expect(await base()).toBeNull();
+
+      // The day of the price is not there yet, so the last bar belongs to another one.
+      server.chart(sampleQuote({ symbol: 'LATE' }), '1y', barsAt(weekdays('2026-12-01', '2026-12-22')));
+      store.lookUp('LATE', '1y');
+      expect(await base()).toBeNull();
+    });
+
     it('takes bars of whole days for what they are, because funds have no others', async () => {
       server.chart(sampleQuote(), '5d', barsAt(weekdays('2026-12-17', '2026-12-23')));
       store.lookUp('AAPL', '5d');

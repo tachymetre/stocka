@@ -245,13 +245,16 @@ export class QuoteStore {
 }
 
 function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {
+  // Funds have one price per day, also in the short time frames.
+  const intraday = !isDaily(frame) && bars.time.some((time) => time % DAY !== 0);
+  const isLastOfToday = !intraday && bars.time.at(-1) === Math.floor(quote.time / DAY) * DAY;
   return {
     bars,
     time: frame === '1d' ? withRestOfDay(bars.time, quote.session, Date.now() / 1000) : bars.time,
-    // Funds have one price per day, also in the short time frames.
-    intraday: !isDaily(frame) && bars.time.some((time) => time % DAY !== 0),
+    intraday,
     decimals: quote.decimals,
     reference: frame === '1d' ? quote.previousClose : null,
+    previousClose: isLastOfToday ? quote.previousClose : null,
   };
 }
 

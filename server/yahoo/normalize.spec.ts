@@ -164,11 +164,42 @@ describe('normalizeChart', () => {
     }
   });
 
-  it('ends with the latest price while Yahoo has no close for the last day', () => {
-    // That is how it looks for hours after the closing bell.
-    const { quote, bars } = normalizeChart(yahooChart({ quote: { close: [11, 11.8, null] } }));
-    expect([...decodeBars(bars).close]).toEqual([11, 11.8, 12.5]);
+  it('leaves the last bar of a future alone, because trading does not stop there', () => {
+    const at = (time: string) => utc(`2026-12-24T${time}:00Z`);
+    const { bars } = normalizeChart(
+      yahooChart({
+        meta: {
+          instrumentType: 'FUTURE',
+          dataGranularity: '5m',
+          tradingPeriods: [[{ start: at('14:30'), end: at('18:00') }]],
+          regularMarketTime: at('18:45'),
+        },
+        result: { timestamp: [at('17:50'), at('17:55'), at('18:00')] },
+        quote: { close: [11, 11.8, 12.1] },
+      }),
+    );
+    expect([...decodeBars(bars).close]).toEqual([11, 11.8, 12.1]);
+  });
+
+  it.each([
+    ['has no close', { close: [11, 11.8, null] }],
+    ['only repeats the open', { high: [11.5, 12, 12], low: [9.5, 10.5, 12], close: [11, 11.8, 12], volume: [1000, 2000, 0] }],
+  ])('completes the last day with the current numbers while its row %s', (_, columns) => {
+    // That is how it looks for hours after the closing bell, in New York and in Hong Kong.
+    const { quote, bars } = normalizeChart(yahooChart({ quote: columns }));
+    const { open, high, low, close, volume } = decodeBars(bars);
+    expect([open[2], high[2], low[2], close[2], volume[2]]).toEqual([12, 12.8, 11.9, 12.5, 5000]);
     expect(quote).toMatchObject({ price: 12.5, previousClose: 11.8, open: 12 });
+  });
+
+  it('does not mix the numbers of two days before the market opens', () => {
+    // The row of today is already there, but the current numbers are those of yesterday.
+    const meta = { regularMarketPrice: 11.8, regularMarketTime: utc('2026-12-22T21:00:00Z') };
+    const { bars } = normalizeChart(
+      yahooChart({ meta, quote: { open: [10, 11, 12], high: [11.5, 12, 12], low: [9.5, 10.5, 12], close: [11, 11.8, 12] } }),
+    );
+    const { high, low, close } = decodeBars(bars);
+    expect([high[2], low[2], close[2]]).toEqual([12, 12, 12]);
   });
 
   it('adds the last day of a fund, which Yahoo leaves empty', () => {

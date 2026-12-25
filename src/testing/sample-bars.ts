@@ -54,5 +54,13 @@ export function tradingMinutes(days: readonly string[], everyMinutes: number): n
 }
 
 export function chartData(bars: Bars, options: Partial<ChartData> = {}): ChartData {
-  return { bars, time: bars.time, intraday: false, decimals: 2, reference: null, ...options };
+  return {
+    bars,
+    time: bars.time,
+    intraday: false,
+    decimals: 2,
+    reference: null,
+    previousClose: null,
+    ...options,
+  };
 }

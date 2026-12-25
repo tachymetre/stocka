@@ -48,16 +48,23 @@ describe('summarizeRange', () => {
 
 describe('changeAt', () => {
   it('compares a bar with the one before', () => {
-    expect(changeAt(bars, 1)).toBeCloseTo(0.1);
-    expect(changeAt(bars, 2)).toBeCloseTo(90 / 110 - 1);
+    expect(changeAt(data, 1)).toBeCloseTo(0.1);
+    expect(changeAt(data, 2)).toBeCloseTo(90 / 110 - 1);
   });
 
   it('knows nothing about the first bar', () => {
-    expect(changeAt(bars, 0)).toBeNull();
+    expect(changeAt(data, 0)).toBeNull();
+  });
+
+  it('compares the latest day with the previous close, even when that day is missing', () => {
+    const daily = chartData(bars, { previousClose: 100 });
+    expect(changeAt(daily, 4)).toBeCloseTo(0.05);
+    expect(changeAt(daily, 3)).toBeCloseTo(120 / 90 - 1);
   });
 
   it('knows no percentage of nothing, or of less', () => {
-    const after = (first: number) => barsAt([0, 86_400], (i) => ({ close: i === 0 ? first : 10 }));
+    const after = (first: number) =>
+      chartData(barsAt([0, 86_400], (i) => ({ close: i === 0 ? first : 10 })));
     expect(changeAt(after(0), 1)).toBeNull();
     expect(changeAt(after(-37.63), 1)).toBeNull();
   });

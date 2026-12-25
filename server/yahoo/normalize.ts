@@ -122,24 +122,37 @@ function readBars(
     const utc = number(times[i]);
     // Pre- and post-market bars were not asked for, but may come anyway.
     if (utc === null || !isRegular(utc)) continue;
+    let o = number(open[i]);
+    let h = number(high[i]);
+    let l = number(low[i]);
+    let c = number(close[i]);
+    let v = number(volume[i]) ?? 0;
+
     // The bar that starts with the closing bell mixes the closing auction with trades from after
     // hours. On the latest day, the current price tells them apart. Before that, nothing does.
-    const isClosing = sessions.some(([, to]) => utc === to);
-    if (isClosing && i < newest) continue;
+    const isAuction = !isFuture(meta) && sessions.some(([, to]) => utc === to);
+    if (isAuction && i < newest) continue;
 
-    const isLatestOfFund = i === newest && isFund(meta) && isDayOfPrice(meta, utc, offset);
-    const only = isClosing || isLatestOfFund ? price : null;
-    // For hours after the closing bell, the last day has everything but a close.
-    const isUnsettled = i === newest && number(open[i]) !== null;
-    const c = only ?? number(close[i]) ?? (isUnsettled ? price : null);
+    // The current numbers are complete hours before the row of the latest day is. Until then,
+    // that may lack the close, only repeat the open or, if it belongs to a fund, be empty.
+    if (i === newest && price !== null) {
+      const isToday = interval === DAY && isDayOfPrice(meta, utc, offset);
+      if (isAuction || (isToday && isFund(meta))) {
+        o = h = l = c = price;
+      } else if (isToday && o !== null) {
+        c = price;
+        h = Math.max(h ?? c, number(meta['regularMarketDayHigh']) ?? c);
+        l = Math.min(l ?? c, number(meta['regularMarketDayLow']) ?? c);
+        v = Math.max(v, number(meta['regularMarketVolume']) ?? 0);
+      }
+    }
+
     // Gaps, such as a trading halt, are padded with empty rows.
     if (c === null) continue;
-
+    o ??= c;
+    h = Math.max(h ?? c, o, c);
+    l = Math.min(l ?? c, o, c);
     const time = Math.floor((utc + offset(utc)) / step) * step;
-    const o = only ?? number(open[i]) ?? c;
-    const h = only ?? Math.max(number(high[i]) ?? c, o, c);
-    const l = only ?? Math.min(number(low[i]) ?? c, o, c);
-    const v = number(volume[i]) ?? 0;
 
     // While the market is open, the latest price comes as one more row. It belongs
     // to the bar that is still running, and repeats that bar when it is a whole day.
@@ -174,6 +187,11 @@ function readBars(
 /** Funds have a single price per day. It arrives in the evening, first only as the current price. */
 function isFund(meta: Json): boolean {
   return meta['instrumentType'] === 'MUTUALFUND';
+}
+
+/** Futures go on after the closing bell of the stock exchange, which Yahoo counts as theirs. */
+function isFuture(meta: Json): boolean {
+  return meta['instrumentType'] === 'FUTURE';
 }
 
 function isDayOfPrice(meta: Json, utc: number, offset: (time: number) => number): boolean {

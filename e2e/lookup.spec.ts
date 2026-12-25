@@ -229,6 +229,15 @@ test.describe('all kinds of instruments', () => {
     await expect(stocka.value('Range')).toHaveText('Dec 23, 2026, 12:00 AM – 8:59 PM');
   });
 
+  test('today has the same change everywhere, even if yesterday is missing', async ({ page, stocka }) => {
+    await stocka.open('/?symbol=BTC-USD');
+    await stocka.expectQuote('Bitcoin USD', '88,012.40');
+    const [, percent] = /\((.+)\)/.exec(await page.getByTestId('change').innerText())!;
+    await expect(stocka.history.locator('tbody tr').filter({ hasText: 'Dec 23, 2026' })).toContainText(percent);
+    await expect(page).toHaveTitle(new RegExp(`${percent} · Stocka$`));
+    await expect(stocka.history.getByText('Dec 22, 2026')).toHaveCount(0);
+  });
+
   test('a foreign stock keeps its own currency and time', async ({ page, stocka }) => {
     await stocka.open('/?symbol=7203.T&range=1d');
     await stocka.expectQuote('Toyota Motor Corporation', '3,321.00');
