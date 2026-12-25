@@ -407,6 +407,14 @@ app-watchlist > button {
   }
 }
 
+/* Room for longer symbols, like BTC-USD. */
+@media (max-width: 24em) {
+  .watchlist > p,
+  .watchlist a {
+    grid-template-columns: minmax(0, 1fr) 48px minmax(7.5rem, max-content);
+  }
+}
+
 /* The numbers matter more than the shape. */
 @media (max-width: 21.875em) {
   .watchlist > p,
