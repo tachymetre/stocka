@@ -191,7 +191,8 @@ function readBars(
 
 /** Funds have a single price per day. It arrives in the evening, first only as the current price. */
 function isFund(meta: Json): boolean {
-  return meta['instrumentType'] === 'MUTUALFUND';
+  const type = meta['instrumentType'];
+  return type === 'MUTUALFUND' || type === 'MONEYMARKET';
 }
 
 /** Futures go on after the closing bell of the stock exchange, which Yahoo counts as theirs. */
