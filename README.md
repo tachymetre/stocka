@@ -1,5 +1,7 @@
 # Stocka — Stock symbol lookup
 
+[![Tests](https://github.com/tachymetre/stocka/actions/workflows/test.yml/badge.svg)](https://github.com/tachymetre/stocka/actions/workflows/test.yml)
+
 Type a ticker symbol, press Enter, and see the stock: price chart, highs and lows, key figures and
 price history. **Stocka** is a small portfolio project with one priority: speed.
 
@@ -183,6 +185,9 @@ times to those of the exchange, and turns every failure into a message that make
 browser. The first time, get that browser with `npx playwright install chromium`. The main flows were
 also compared in Firefox 162 and WebKitGTK 2.52, which shares its engine with Safari: every value on
 the page was the same.
+
+GitHub runs all of these tests for every pull request and every change of `master`, see
+[test.yml](.github/workflows/test.yml).
 
 | File                                                     | What it covers                                                                    |
 | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
