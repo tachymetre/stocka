@@ -1,13 +1,23 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import type { Quote } from '../../../shared/api';
+import { WatchlistStore } from '../data/watchlist-store';
 import { changeArrow, formatDateTime, formatPercent, formatPrice } from '../shared/format';
 
 /** Name, price and today's change. Keeps its size while the first quote is on its way. */
 @Component({
   selector: 'app-headline',
   template: `
-    <div>
+    <div class="title">
       <h1>{{ quote()?.name ?? symbol() }}</h1>
+      <button
+        type="button"
+        [attr.aria-pressed]="isWatched()"
+        [disabled]="!quote() || (watchlist.isFull() && !isWatched())"
+        [title]="watchlist.isFull() ? 'The watchlist is full' : 'Show this on the start page'"
+        (click)="toggle()"
+      >
+        <span aria-hidden="true">{{ isWatched() ? '★' : '☆' }}</span> Watch
+      </button>
       <p class="muted">{{ origin() }}</p>
     </div>
     <div class="price">
@@ -37,6 +47,9 @@ export class Headline {
   readonly symbol = input.required<string>();
   readonly quote = input.required<Quote | null>();
 
+  protected readonly watchlist = inject(WatchlistStore);
+  protected readonly isWatched = computed(() => this.watchlist.has(this.quote()?.symbol ?? ''));
+
   protected readonly origin = computed(() => {
     const quote = this.quote();
     return quote ? [quote.symbol, quote.exchange].filter(Boolean).join(' · ') : '\u00a0';
@@ -62,4 +75,11 @@ export class Headline {
     const isOpen = quote.session && now >= quote.session.start && now < quote.session.end;
     return `${isOpen ? 'Market open' : 'Market closed'} · ${formatDateTime(quote.time)} ${quote.zone}`;
   });
+
+  protected toggle(): void {
+    const quote = this.quote();
+    if (!quote) return;
+    if (this.isWatched()) this.watchlist.remove(quote.symbol);
+    else this.watchlist.add(quote);
+  }
 }

@@ -16,11 +16,10 @@ import { createBars } from '../../../shared/bars';
 import type { MarketError } from '../data/market-api';
 import type { ShownChart } from '../data/quote-store';
 import {
-  changeArrow,
   formatBarTime,
+  formatChange,
   formatCompact,
   formatDate,
-  formatPercent,
   formatPrice,
   formatTime,
 } from '../shared/format';
@@ -266,7 +265,7 @@ export class PriceChart {
         { label: 'High', value: price(bars.high[cursor]) },
         { label: 'Low', value: price(bars.low[cursor]) },
         { label: 'Close', value: price(bars.close[cursor]) },
-        { label: 'Change', value: signed(change), change: change ?? 0 },
+        { label: 'Change', value: formatChange(change), change: change ?? 0 },
         { label: 'Volume', value: formatCompact(bars.volume[cursor]) },
         ...indicators,
       ];
@@ -276,7 +275,7 @@ export class PriceChart {
       when,
       { label: 'High', value: price(range.high) },
       { label: 'Low', value: price(range.low) },
-      { label: 'Change', value: signed(range.change), change: range.change ?? 0 },
+      { label: 'Change', value: formatChange(range.change), change: range.change ?? 0 },
       ...indicators,
     ];
   });
@@ -392,13 +391,9 @@ function compareLines(data: ChartData, view: Viewport, until: number): Reading[]
     const change = close && changeUntil(until, { close, reference }, view);
     return {
       label: symbol,
-      value: problem ?? (close ? signed(change) : '…'),
+      value: problem ?? (close ? formatChange(change) : '…'),
       change: change ?? 0,
       color,
     };
   });
-}
-
-function signed(change: number | null): string {
-  return change === null ? '–' : `${changeArrow(change)} ${formatPercent(change)}`;
 }
