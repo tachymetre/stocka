@@ -65,6 +65,8 @@ export function normalizeChart(raw: unknown): ChartResponse {
   // Prices arrive with 32-bit float noise: 273.55 as 273.54998779296875.
   const round = (value: number) => Number(value.toFixed(decimals));
   const rounded = (value: number | null) => (value === null ? null : round(value));
+  const open = openOn(bars, marketTime);
+  const before = daily ? closeBefore(bars, marketTime) : null;
 
   const quote: Quote = {
     symbol,
@@ -74,10 +76,8 @@ export function normalizeChart(raw: unknown): ChartResponse {
     type: text(meta['instrumentType']) ?? '',
     decimals,
     price: round(price),
-    previousClose: rounded(
-      number(meta['previousClose']) ?? (daily ? closeBefore(bars, marketTime) : null),
-    ),
-    open: rounded(openOn(bars, marketTime)),
+    previousClose: rounded(previousClose(meta, price, before, open)),
+    open: isFund(meta) ? null : rounded(open),
     dayHigh: rounded(number(meta['regularMarketDayHigh'])),
     dayLow: rounded(number(meta['regularMarketDayLow'])),
     volume: number(meta['regularMarketVolume']),
@@ -102,6 +102,7 @@ function readBars(
   step: number,
   offset: (time: number) => number,
 ): Bars {
+  const meta = object(result['meta']);
   const times = array(result['timestamp']);
   const columns = object(array(object(result['indicators'])['quote'])[0]);
   const open = array(columns['open']);
@@ -109,22 +110,35 @@ function readBars(
   const low = array(columns['low']);
   const close = array(columns['close']);
   const volume = array(columns['volume']);
-  const sessions = step < DAY ? regularSessions(object(result['meta'])) : [];
+  const price = number(meta['regularMarketPrice']);
+  const sessions = step < DAY ? regularSessions(meta) : [];
+  const isRegular = (utc: number) =>
+    sessions.length === 0 || sessions.some(([from, to]) => utc >= from && utc <= to);
+  const newest = times.findLastIndex((time) => isRegular(number(time) ?? NaN));
 
   const bars = createBars(times.length);
   let n = 0;
-  for (let i = 0; i < times.length; i++) {
+  for (let i = 0; i <= newest; i++) {
     const utc = number(times[i]);
-    const c = number(close[i]);
-    // Yahoo pads gaps, such as a trading halt, with null rows.
-    if (utc === null || c === null) continue;
-    // It also leaks pre- and post-market bars that were not asked for.
-    if (sessions.length > 0 && !sessions.some(([from, to]) => utc >= from && utc < to)) continue;
+    // Pre- and post-market bars were not asked for, but may come anyway.
+    if (utc === null || !isRegular(utc)) continue;
+    // The bar that starts with the closing bell mixes the closing auction with trades from after
+    // hours. On the latest day, the current price tells them apart. Before that, nothing does.
+    const isClosing = sessions.some(([, to]) => utc === to);
+    if (isClosing && i < newest) continue;
+
+    const isLatestOfFund = i === newest && isFund(meta) && isDayOfPrice(meta, utc, offset);
+    const only = isClosing || isLatestOfFund ? price : null;
+    // For hours after the closing bell, the last day has everything but a close.
+    const isUnsettled = i === newest && number(open[i]) !== null;
+    const c = only ?? number(close[i]) ?? (isUnsettled ? price : null);
+    // Gaps, such as a trading halt, are padded with empty rows.
+    if (c === null) continue;
 
     const time = Math.floor((utc + offset(utc)) / step) * step;
-    const o = number(open[i]) ?? c;
-    const h = Math.max(number(high[i]) ?? c, o, c);
-    const l = Math.min(number(low[i]) ?? c, o, c);
+    const o = only ?? number(open[i]) ?? c;
+    const h = only ?? Math.max(number(high[i]) ?? c, o, c);
+    const l = only ?? Math.min(number(low[i]) ?? c, o, c);
     const v = number(volume[i]) ?? 0;
 
     // While the market is open, the latest price comes as one more row. It belongs
@@ -157,6 +171,18 @@ function readBars(
   };
 }
 
+/** Funds have a single price per day. It arrives in the evening, first only as the current price. */
+function isFund(meta: Json): boolean {
+  return meta['instrumentType'] === 'MUTUALFUND';
+}
+
+function isDayOfPrice(meta: Json, utc: number, offset: (time: number) => number): boolean {
+  const time = number(meta['regularMarketTime']);
+  const dayOf = (moment: number) => Math.floor((moment + offset(moment)) / DAY);
+  return time !== null && dayOf(utc) === dayOf(time);
+}
+
+/** Start and end of each day's regular trading. */
 function regularSessions(meta: Json): [number, number][] {
   const periods = meta['tradingPeriods'];
   // A list of days, or an object with `pre`, `regular` and `post` lists.
@@ -165,8 +191,7 @@ function regularSessions(meta: Json): [number, number][] {
     .flat()
     .map((period): [number, number] => [
       number(object(period)['start']) ?? NaN,
-      // The closing auction is stamped with the closing time itself.
-      (number(object(period)['end']) ?? NaN) + 1,
+      number(object(period)['end']) ?? NaN,
     ])
     .filter(([from, to]) => from < to);
 }
@@ -176,6 +201,29 @@ function session(meta: Json): Quote['session'] {
   const start = number(regular['start']);
   const end = number(regular['end']);
   return start !== null && end !== null ? { start, end } : null;
+}
+
+/**
+ * What today's change refers to. Yahoo's percentage is right, but rounded, and each of the exact
+ * numbers is wrong at times: the bars may lack the day before, currencies have other closes there,
+ * and futures repeat the current price.
+ */
+function previousClose(
+  meta: Json,
+  price: number,
+  before: number | null,
+  open: number | null,
+): number | null {
+  const stated = number(meta['previousClose']);
+  // Coins never stop trading, so a day starts where the last one ended. Their percentage is that
+  // of the last 24 hours.
+  if (meta['instrumentType'] === 'CRYPTOCURRENCY') return stated ?? open;
+  const percent = number(meta['regularMarketChangePercent']);
+  if (percent === null) return stated ?? before;
+  const expected = price / (1 + percent / 100);
+  const fullDay = (number(meta['fulldayPrice']) ?? NaN) - (number(meta['fulldayChange']) ?? NaN);
+  const agrees = (close: number | null) => close !== null && Math.abs(close / expected - 1) < 1e-4;
+  return [stated, before, fullDay].find(agrees) ?? expected;
 }
 
 /** Close of the last day before the one `marketTime` falls on. */

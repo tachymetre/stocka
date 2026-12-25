@@ -101,8 +101,8 @@ describe('GET /api/chart/:symbol', () => {
     ['an overlong symbol', `/api/chart/${'A'.repeat(21)}`, 400, 'bad_request'],
     ['a missing symbol', '/api/chart/', 400, 'bad_request'],
     ['an unknown range', '/api/chart/AAPL?range=7y', 400, 'bad_request'],
-    ['minute bars of a mutual fund', '/api/chart/VFIAX?range=1d', 404, 'not_found'],
-    ['five-minute bars that come back empty', '/api/chart/VFIAX?range=5d', 404, 'not_found'],
+    ['the minute bars of a fund, which are empty', '/api/chart/VFIAX?range=1d', 404, 'not_found'],
+    ['a time frame that Yahoo refuses', '/api/chart/E422?range=1d', 404, 'not_found'],
     ['a stock that was delisted long ago', '/api/chart/GONE', 404, 'not_found'],
     ['a Yahoo outage', '/api/chart/E500', 502, 'upstream'],
     ['HTML instead of JSON', '/api/chart/EHTML', 502, 'upstream'],
@@ -127,6 +127,30 @@ describe('GET /api/chart/:symbol', () => {
     expect(await messageFor('ESTALL')).toBe('Yahoo took too long to answer.');
     expect(await messageFor('ECUT')).toBe('Yahoo could not be reached.');
     expect(await messageFor('EHTML')).toBe('Yahoo sent a response that is not JSON.');
+  });
+
+  it.each(['AAPL', 'MSFT', '^GSPC', 'VFIAX', 'BTC-USD', 'EURUSD=X', '7203.T'])(
+    'ends every chart of %s at the same price, and agrees on the previous close',
+    async (symbol) => {
+      const year = await json<ChartResponse>(`/api/chart/${symbol}?range=1y`);
+      const { price, previousClose, decimals } = year.quote;
+      expect(previousClose).not.toBeNull();
+      for (const range of ['1y', 'max', '1d', '5d', '1mo']) {
+        const response = await get(`/api/chart/${symbol}?range=${range}`);
+        // Funds have no minutes.
+        if (symbol === 'VFIAX' && range === '1d') continue;
+        const { quote, bars } = (await response.json()) as ChartResponse;
+        expect(decodeBars(bars).close.at(-1)).toBeCloseTo(price, decimals);
+        expect(quote).toMatchObject({ price, previousClose });
+      }
+    },
+  );
+
+  it('ends a day with the closing auction, and leaves out what is traded after hours', async () => {
+    const { quote, bars } = await json<ChartResponse>('/api/chart/AAPL?range=5d');
+    const { time, open, high, low, close } = decodeBars(bars);
+    expect(time.at(-1)).toBe(Date.parse('2026-12-23T16:00:00Z') / 1000);
+    for (const prices of [open, high, low, close]) expect(prices.at(-1)).toBe(quote.price);
   });
 
   it('puts the latest price of an open market into the bar that is still running', async () => {

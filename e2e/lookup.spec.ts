@@ -215,6 +215,14 @@ test.describe('all kinds of instruments', () => {
     await expect(stocka.value('Previous close')).toHaveText('1.1740');
   });
 
+  test('a fund has one price per day, even in five days', async ({ page, stocka }) => {
+    await stocka.open('/?symbol=VFIAX&range=5d');
+    await stocka.expectQuote('Vanguard 500 Index Admiral', '636.20');
+    await expect(stocka.value('Range')).toHaveText('Dec 17, 2026 – Dec 23, 2026');
+    await expect(page.getByText('5 days in the chart')).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Date' })).toBeVisible();
+  });
+
   test('a cryptocurrency trades around the clock', async ({ stocka }) => {
     await stocka.open('/?symbol=BTC-USD&range=1d');
     await stocka.expectQuote('Bitcoin USD', '88,012.40');
@@ -226,7 +234,7 @@ test.describe('all kinds of instruments', () => {
     await stocka.expectQuote('Toyota Motor Corporation', '3,321.00');
     await expect(page.getByText('JPY', { exact: true })).toBeVisible();
     await expect(page.getByText('Market closed · Dec 23, 2026, 3:30 PM JST')).toBeVisible();
-    await expect(stocka.value('Range')).toHaveText('Dec 23, 2026, 9:00 AM – 3:29 PM');
+    await expect(stocka.value('Range')).toHaveText('Dec 23, 2026, 9:00 AM – 3:30 PM');
   });
 
   test('times are those of the exchange, wherever the reader is', async ({ browser, baseURL }) => {
@@ -235,7 +243,7 @@ test.describe('all kinds of instruments', () => {
     await stocka.open('/?symbol=AAPL&range=1d');
     await stocka.expectQuote('Apple Inc.', '273.55');
     await expect(stocka.page.getByText('Dec 23, 2026, 4:00 PM EST')).toBeVisible();
-    await expect(stocka.value('Range')).toHaveText('Dec 23, 2026, 9:30 AM – 3:59 PM');
+    await expect(stocka.value('Range')).toHaveText('Dec 23, 2026, 9:30 AM – 4:00 PM');
     await context.close();
   });
 

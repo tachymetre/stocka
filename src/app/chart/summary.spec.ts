@@ -31,6 +31,15 @@ describe('summarizeRange', () => {
     expect(summarizeRange(day, { from: 1, to: 5 })!.change).toBeCloseTo(105 / 110 - 1);
   });
 
+  it('knows no percentage of nothing, or of less', () => {
+    // Yahoo rounds the first prices of some coins to 0, and in April 2020, oil cost less than that.
+    for (const first of [0, -37.63]) {
+      const chart = chartData(barsAt([...bars.time], (i) => ({ close: i === 0 ? first : 10 })));
+      expect(summarizeRange(chart, { from: 0, to: 5 })!.change).toBeNull();
+      expect(summarizeRange(chart, { from: 1, to: 5 })!.change).toBe(0);
+    }
+  });
+
   it('has nothing to say about the empty rest of a day', () => {
     expect(summarizeRange(data, { from: 5, to: 9 })).toBeNull();
     expect(summarizeRange(chartData(barsAt([])), { from: 0, to: 0 })).toBeNull();
@@ -45,5 +54,11 @@ describe('changeAt', () => {
 
   it('knows nothing about the first bar', () => {
     expect(changeAt(bars, 0)).toBeNull();
+  });
+
+  it('knows no percentage of nothing, or of less', () => {
+    const after = (first: number) => barsAt([0, 86_400], (i) => ({ close: i === 0 ? first : 10 }));
+    expect(changeAt(after(0), 1)).toBeNull();
+    expect(changeAt(after(-37.63), 1)).toBeNull();
   });
 });

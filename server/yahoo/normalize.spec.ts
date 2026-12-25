@@ -134,6 +134,62 @@ describe('normalizeChart', () => {
     expect([...decodeBars(bars).close]).toEqual([11, 11.8, 12.5]);
   });
 
+  it('ends with the official close, without the trades from after the closing bell', () => {
+    // The bar that starts with the bell has both. A short day leaves such a bar behind for good.
+    const at = (time: string) => utc(`2026-12-${time}:00Z`);
+    const day = (date: number) => [{ start: at(`${date}T14:30`), end: at(`${date}T18:00`) }];
+    const chart = (last: { close: unknown[] }) =>
+      normalizeChart(
+        yahooChart({
+          meta: {
+            dataGranularity: '15m',
+            tradingPeriods: [day(23), day(24)],
+            regularMarketTime: at('24T18:00') + 1,
+          },
+          result: {
+            timestamp: ['23T17:45', '23T18:00', '24T17:45', '24T18:00', '24T18:30'].slice(0, last.close.length).map(at),
+          },
+          quote: last,
+        }),
+      );
+    // Shares in New York, shares in London, and a stray bar from much later.
+    for (const last of [
+      { open: [10, 11, 12, 12.4], high: [10, 11, 12, 12.6], low: [10, 11, 12, 12.1], close: [10, 11, 12, 12.2], volume: [1, 2, 3, 4] },
+      { open: [10, 11, 12, null], high: [10, 11, 12, null], low: [10, 11, 12, null], close: [10, 11, 12, null], volume: [1, 2, 3, null] },
+      { open: [10, 11, 12, 12, 13], high: [10, 11, 12, 12, 13], low: [10, 11, 12, 12, 13], close: [10, 11, 12, 12, 13], volume: [1, 2, 3, 4, 5] },
+    ]) {
+      const { time, open, high, low, close } = decodeBars(chart(last).bars);
+      expect([...time]).toEqual(['23T12:45', '24T12:45', '24T13:00'].map(at));
+      expect([open, high, low, close].map((prices) => prices[2])).toEqual([12.5, 12.5, 12.5, 12.5]);
+    }
+  });
+
+  it('ends with the latest price while Yahoo has no close for the last day', () => {
+    // That is how it looks for hours after the closing bell.
+    const { quote, bars } = normalizeChart(yahooChart({ quote: { close: [11, 11.8, null] } }));
+    expect([...decodeBars(bars).close]).toEqual([11, 11.8, 12.5]);
+    expect(quote).toMatchObject({ price: 12.5, previousClose: 11.8, open: 12 });
+  });
+
+  it('adds the last day of a fund, which Yahoo leaves empty', () => {
+    const prices = [11, 11.8, null];
+    const fund = (meta: object) =>
+      normalizeChart(
+        yahooChart({
+          meta: { instrumentType: 'MUTUALFUND', ...meta },
+          quote: { open: prices, high: prices, low: prices, close: prices, volume: [0, 0, null] },
+        }),
+      );
+    const evening = fund({});
+    expect([...decodeBars(evening.bars).close]).toEqual([11, 11.8, 12.5]);
+    expect(evening.quote).toMatchObject({ price: 12.5, previousClose: 11.8 });
+
+    // Until the evening, the price is still that of the day before.
+    const morning = fund({ regularMarketPrice: 11.8, regularMarketTime: utc('2026-12-23T01:00:00Z') });
+    expect([...decodeBars(morning.bars).close]).toEqual([11, 11.8]);
+    expect(morning.quote).toMatchObject({ price: 11.8, previousClose: 11 });
+  });
+
   it('drops the empty rows Yahoo pads gaps with', () => {
     const { bars } = normalizeChart(
       yahooChart({ quote: { open: [10, null, 12], high: [11.5, null, 12.8], low: [9.5, null, 11.9], close: [11, null, 12.5], volume: [1000, null, 5000] } }),
@@ -203,6 +259,40 @@ describe('normalizeChart', () => {
       yahooChart({ meta: { regularMarketPrice: undefined, regularMarketTime: undefined } }),
     );
     expect(quote).toMatchObject({ price: 12.5, time: utc('2026-12-23'), previousClose: 11.8, open: 12 });
+  });
+
+  describe('the previous close', () => {
+    const withoutYesterday = {
+      open: [10, null, 12],
+      high: [11.5, null, 12.8],
+      low: [9.5, null, 11.9],
+      close: [11, null, 12.5],
+      volume: [1000, null, 5000],
+    };
+
+    it('follows from the change when Yahoo leaves out the day before', () => {
+      const chart = yahooChart({ meta: { regularMarketChangePercent: 4.167 }, quote: withoutYesterday });
+      expect(normalizeChart(chart).quote.previousClose).toBe(12);
+    });
+
+    it('is exact whenever a source agrees with the change, which is rounded', () => {
+      const from = (meta: object, close = [11, null, 60_449.06] as unknown[]) => {
+        const nikkei = { regularMarketPrice: 60_449.06, regularMarketChangePercent: -0.274, ...meta };
+        return normalizeChart(yahooChart({ meta: nikkei, quote: { close } })).quote.previousClose;
+      };
+      expect(from({}, [11, 60_615.39, 60_449.06])).toBe(60_615.39);
+      expect(from({ previousClose: 60_615.39 })).toBe(60_615.39);
+      expect(from({ fulldayPrice: 60_449.06, fulldayChange: -166.332 })).toBe(60_615.39);
+      // Futures repeat the latest price here.
+      expect(from({ previousClose: 60_449.06 })).toBe(60_615.15);
+    });
+
+    it('is where the day started for coins, whose change is that of 24 hours', () => {
+      const coin = { instrumentType: 'CRYPTOCURRENCY', regularMarketChangePercent: 9.5 };
+      expect(normalizeChart(yahooChart({ meta: coin })).quote.previousClose).toBe(12);
+      const minutes = { ...coin, dataGranularity: '1m', previousClose: 11.99 };
+      expect(normalizeChart(yahooChart({ meta: minutes })).quote.previousClose).toBe(11.99);
+    });
   });
 
   it.each([

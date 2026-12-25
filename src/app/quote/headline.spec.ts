@@ -26,8 +26,9 @@ describe('Headline', () => {
     expect(change.className).toBe(className);
   });
 
-  it('leaves the change out when there is nothing to compare with', () => {
-    const page = render(Headline, { symbol: 'NEW', quote: sampleQuote({ previousClose: null }) });
+  // A new listing has no previous close, and in April 2020, oil once closed below zero.
+  it.each([null, 0, -37.63])('leaves the change out for a previous close of %s', (previousClose) => {
+    const page = render(Headline, { symbol: 'NEW', quote: sampleQuote({ previousClose }) });
     expect(page.nativeElement.querySelector('[data-testid=change]')).toBeNull();
   });
 

@@ -9,7 +9,7 @@ test.beforeEach(async ({ page, stocka }) => {
 
 test.describe('time frames', () => {
   const FRAMES = [
-    ['1D', '1d', 'Dec 23, 2026, 9:30 AM – 3:59 PM'],
+    ['1D', '1d', 'Dec 23, 2026, 9:30 AM – 4:00 PM'],
     ['5D', '5d', 'Dec 17, 2026 – Dec 23, 2026'],
     ['1M', '1m', 'Nov 24, 2026 – Dec 23, 2026'],
     ['6M', '6m', 'Jun 23, 2026 – Dec 23, 2026'],

@@ -74,6 +74,12 @@ describe('App', () => {
     expect(textOf(find(page, '[role=status]'))).toBe('Microsoft Corporation, 486.20 USD');
   });
 
+  it('claims no change in the tab without a previous close', async () => {
+    server.stock({ symbol: 'NEWCO', price: 12.5, previousClose: null });
+    await lookUp('NEWCO');
+    expect(document.title).toBe('NEWCO 12.50 · Stocka');
+  });
+
   it('lets the table follow another time frame', async () => {
     await lookUp('AAPL');
     find(page, 'button', '5D').click();
