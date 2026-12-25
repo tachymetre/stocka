@@ -96,10 +96,12 @@ export function createScene(input: SceneInput): Scene {
     low = Math.min(low, baseline);
   }
   if (high < low) [low, high] = [0, 1];
-  // A price that never moved still needs a scale around it.
-  const margin = (high - low) * PRICE_MARGIN || Math.abs(high) * 0.01 || 1;
   // Nothing trades below zero or loses more than everything, so do not leave room for it.
   const floor = inPercent ? -100 : 0;
+  // A price that never moved still needs a scale around it. Its averages have rounding errors.
+  const size = Math.abs(high - floor);
+  const hasMoved = high - low > size * 1e-9;
+  const margin = hasMoved ? (high - low) * PRICE_MARGIN : size * 0.01 || 1;
 
   const gap = Math.round(PANE_GAP * ratio);
   const strengthBottom = height - Math.round(TIME_AXIS_HEIGHT * ratio);
