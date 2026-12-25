@@ -54,6 +54,7 @@ npm run serve
 - **Look up** stocks, funds, indices, currencies and cryptocurrencies by symbol or company name,
   with suggestions while typing.
 - **Eight time frames** from one day to the full history, as a line or as candles.
+- **Compare** up to four stocks in one chart, in percent and across time zones.
 - **Zoom and move** with the wheel, by dragging, pinching, double-clicking, with buttons or the
   keyboard, or by moving the window in the strip that shows the whole history.
 - **Highs, lows and change** of whatever is visible, and all values of the day under the pointer.
@@ -61,6 +62,11 @@ npm run serve
 - **Price history** as a table that follows the chart, and CSV downloads of what is on screen.
 - **Links** for each stock and time frame, Back and Forward, and links that open in new tabs.
 - **Dark mode, phones and screen readers.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/compare-dark.webp">
+  <img src="docs/compare-light.webp" alt="Four lines in one chart: how much Apple, Microsoft, Nvidia and the S&P 500 have gained or lost since the start of the year shown, each with its name at the end of its line">
+</picture>
 
 <img src="docs/phone.webp" width="280" alt="Microsoft as a candle chart over six months on a phone">
 
@@ -71,8 +77,8 @@ Compared with the version before the rewrite, which drew SVG charts with D3 and 
 |                                                     | Before  | After   |
 | --------------------------------------------------- | ------- | ------- |
 | Start page on a slow phone, until it can be read    | 1160 ms | 270 ms  |
-| Download for the start page                         | 125 KB  | 59 KB   |
-| JavaScript and CSS after unpacking                  | 522 KB  | 185 KB  |
+| Download for the start page                         | 125 KB  | 63 KB   |
+| JavaScript and CSS after unpacking                  | 522 KB  | 195 KB  |
 | Show the full history (46 years, 12,000 days)       | 204 ms  | 20 ms   |
 | One step of zooming in the full history             | 52 ms   | 1.8 ms  |
 
@@ -130,11 +136,16 @@ the chart, like the table, only follows when zooming pauses.
 and the next. That makes 12,000 days 130 KB instead of 270 KB, both compressed. Everything from six
 months up is cut from the same data, so switching between those time frames needs no request at all.
 
+**Comparing stocks costs next to nothing.** Every stock comes in the same small answer as on its own
+page and stays in the same memory. The browser lays them on top of each other: for each bar of the
+first stock, it takes the latest price that the others had at that moment. This takes 0.15 ms for 46
+years. Drawing four full histories instead of one adds 0.6 ms per frame.
+
 **Nobody waits twice.** The browser and the server each remember what they have seen, show it at
 once, and refresh it in the background. When ten people ask for the same stock at the same time,
 Yahoo is asked once. A remembered answer leaves the server in less than half a millisecond.
 
-**No library without a reason.** The whole application is 56 KB compressed. These are the things it
+**No library without a reason.** The whole application is 59 KB compressed. These are the things it
 does without, and what each of them added in an experiment (compressed):
 
 | Left out                    | Would have added | Instead                                       |
@@ -167,21 +178,27 @@ e2e/           end-to-end tests
 The browser never talks to Yahoo itself, because Yahoo does not allow requests from other websites.
 The server also makes the data easier to use: it removes gaps, duplicates and rounding errors,
 completes the latest day, which Yahoo leaves unfinished for hours after the closing bell, converts
-times to those of the exchange, and turns every failure into a message that makes sense.
+times to those of the exchange, and turns every failure into a message that makes sense. With charts
+within a day, it also says how far the exchange is from UTC. That is all the browser needs to compare
+New York with Tokyo or Bitcoin at the same moment.
+
+The colours of the four lines were calculated, not chosen by eye. Every pair of them can be told
+apart, in light and in dark mode, also with red-green colour blindness. And nobody has to rely on
+colours, because each line has its name at its end.
 
 ## Tests
 
-`npm test` runs more than 500 tests in about ten seconds:
+`npm test` runs about 600 tests in about ten seconds:
 
 - **Unit tests** for all calculations. Some of them do not check examples but rules, with a hundred
   or more random cases each: zooming never leaves the data, decoding returns what was encoded,
-  prices look exactly like those of `Intl`.
+  prices look exactly like those of `Intl`, a line never uses a price from the future.
 - **Component tests** for each part of the page and for the page as a whole.
 - **Integration tests** for the server with real connections to a simulated Yahoo that also
   misbehaves: it hangs, breaks off in the middle of an answer, limits requests, sends HTML instead
   of data, and lets sessions expire.
 
-`npm run e2e` runs about 130 tests in about a minute, against the production build in a real
+`npm run e2e` runs about 160 tests in about a minute, against the production build in a real
 browser. The first time, get that browser with `npx playwright install chromium`. The main flows were
 also compared in Firefox 162 and WebKitGTK 2.52, which shares its engine with Safari: every value on
 the page was the same.
@@ -194,6 +211,7 @@ GitHub runs all of these tests for every pull request and every change of `maste
 | [smoke](e2e/smoke.spec.ts)                               | Every example opens, nothing is loaded from elsewhere, readable without scripts   |
 | [lookup](e2e/lookup.spec.ts)                             | The way from a ticker to all its figures, suggestions, links, history             |
 | [chart](e2e/chart.spec.ts)                               | Time frames, every way to zoom and move, reading values, candles, dark mode       |
+| [compare](e2e/compare.spec.ts)                           | Several stocks in one chart: the same numbers as on their own pages, time zones   |
 | [downloads](e2e/downloads.spec.ts)                       | The contents of the CSV files                                                     |
 | [trouble](e2e/trouble.spec.ts)                           | Unknown symbols, attacks, outages, no connection, answers in the wrong order      |
 | [phone](e2e/phone.spec.ts)                               | Touch gestures, narrow screens                                                    |
