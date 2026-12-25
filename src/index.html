@@ -14,9 +14,14 @@
       const symbol = new URLSearchParams(location.search).get('symbol')?.trim().toUpperCase();
       if (symbol) {
         document.documentElement.dataset.view = 'quote';
-        const url = `/api/chart/${encodeURIComponent(symbol)}?range=1y`;
-        window.earlyChart = { url, response: fetch(url) };
-        window.earlyChart.response.catch(() => {});
+        const early = { url: `/api/chart/${encodeURIComponent(symbol)}?range=1y` };
+        const load = async () => {
+          const response = await fetch(early.url, { signal: AbortSignal.timeout(20000) });
+          return (early.arrived = { ok: response.ok, text: await response.text() });
+        };
+        early.answer = load();
+        early.answer.catch(() => {});
+        window.earlyChart = early;
       }
     }
   </script>
