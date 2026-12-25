@@ -305,4 +305,81 @@ describe('PriceChart', () => {
       expect(candles.ariaPressed).toBe('true');
     });
   });
+
+  describe('indicators', () => {
+    const choose = (page: Page, name: string) => {
+      const label = [...page.nativeElement.querySelectorAll('#indicators label')].find((label) => textOf(label) === name);
+      (label as HTMLLabelElement).querySelector('input')!.click();
+      page.detectChanges();
+    };
+    const plotIsTaller = (page: Page) => find(page, '.chart-plot').classList.contains('taller');
+
+    it('offers them in a menu that the browser opens and closes', () => {
+      const { page } = show();
+      const button = find(page, 'button', 'Indicators');
+      const menu = find(page, `#${button.getAttribute('popovertarget')}`);
+      expect(menu.hasAttribute('popover')).toBe(true);
+      expect([...menu.querySelectorAll('label')].map(textOf)).toEqual([
+        'Moving average (50)',
+        'Moving average (200)',
+        'Relative strength (14)',
+      ]);
+      expect([...menu.querySelectorAll('input')].some((box) => box.checked)).toBe(false);
+    });
+
+    it('shows their values for the latest bar and under the crosshair', () => {
+      const { page } = show();
+      choose(page, 'Moving average (50)');
+      choose(page, 'Relative strength (14)');
+      // The sample price rises by one per day, so an average of 50 days is 24.5 behind.
+      const latest = 100 + COUNT - 1;
+      expect(readList(page)).toMatchObject({ 'MA 50': (latest - 24.5).toFixed(2), 'RSI 14': '100.0' });
+      expect(readList(page)).toHaveProperty('High');
+      press(page, 'ArrowLeft');
+      press(page, 'ArrowLeft');
+      expect(readList(page)).toMatchObject({ 'MA 50': (latest - 25.5).toFixed(2), Close: (latest - 1).toFixed(2) });
+      expect(find(page, '[role=slider]').getAttribute('aria-valuetext')).toMatch(/MA 50 [\d.]+, RSI 14 100.0$/);
+    });
+
+    it('has nothing to say before there are enough bars', () => {
+      const { page } = show();
+      choose(page, 'Moving average (200)');
+      choose(page, 'Relative strength (14)');
+      press(page, 'Home');
+      expect(readList(page)).toMatchObject({ 'MA 200': '–', 'RSI 14': '–' });
+    });
+
+    it('makes the chart taller for the relative strength only, and leaves the view alone', () => {
+      const { page, settled } = show();
+      find(page, 'button', 'Zoom in').click();
+      frame(page);
+      vi.advanceTimersByTime(200);
+      const { view } = settled.at(-1)!;
+      choose(page, 'Moving average (50)');
+      expect(plotIsTaller(page)).toBe(false);
+      choose(page, 'Relative strength (14)');
+      expect(plotIsTaller(page)).toBe(true);
+      expect(settled.at(-1)!.view).toEqual(view);
+      expect(plotOf(page).texts()).toEqual(expect.arrayContaining(['MA 50', 'RSI 14']));
+      choose(page, 'Relative strength (14)');
+      expect(plotIsTaller(page)).toBe(false);
+      expect(readList(page)).not.toHaveProperty('RSI 14');
+    });
+
+    it('stays for the next stock, and takes a break while stocks are compared', () => {
+      const { page } = show();
+      choose(page, 'Moving average (50)');
+      change(page, { chart: shown(daily, 'MSFT') });
+      expect(readList(page)).toHaveProperty('MA 50');
+
+      const compared = [comparedLine('GOOG', daily.bars.close)];
+      change(page, { chart: shown(chartData(daily.bars, { compared })) });
+      expect(readList(page)).not.toHaveProperty('MA 50');
+      expect(find<HTMLButtonElement>(page, 'button', 'Indicators').disabled).toBe(true);
+      change(page, { chart: shown() });
+      expect(readList(page)).toHaveProperty('MA 50');
+      // An average is not a stock that could be removed from the chart.
+      expect(page.nativeElement.querySelector('.chart-readout button')).toBeNull();
+    });
+  });
 });

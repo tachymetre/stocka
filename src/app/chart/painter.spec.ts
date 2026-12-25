@@ -10,6 +10,7 @@ import {
 import type { ChartData } from './chart-data';
 import { drawCursor, drawHistory, drawPlot } from './painter';
 import type { Cursor } from './painter';
+import { withIndicators } from './indicators';
 import { createScene, xOf, yOf } from './scene';
 import type { Scene, SceneInput } from './scene';
 import { TimeAxis } from './time-axis';
@@ -109,6 +110,49 @@ describe('drawPlot', () => {
   it('draws nothing but the frame without bars', () => {
     const { context } = draw(chartData(barsAt([])));
     expect(context.find('stroke', COLORS.accent)).toBeUndefined();
+  });
+});
+
+describe('indicators', () => {
+  const chart = withIndicators(year, new Set(['ma50', 'ma200', 'rsi']));
+  const [, SHORT, , , LONG] = COLORS.lines.map(({ color }) => color);
+
+  it.each(['line', 'candles'] as const)('draws averages over the %s, from the bar on where they begin', (style) => {
+    const { context, scene } = draw(chart, { style });
+    for (const [color, start, lag] of [[SHORT, 49, 24.5], [LONG, 199, 99.5]] as const) {
+      const line = context.drawn.find((drawn) => drawn.kind === 'stroke' && drawn.color === color)!.steps;
+      expect(line[0][1]).toBeCloseTo(xOf(scene, start));
+      // The price rises by one per day, so an average lags behind by half of its length.
+      const last = year.bars.close.length - 1;
+      expect(line.at(-1)![2]).toBeCloseTo(yOf(scene, year.bars.close[last] - lag));
+    }
+    // The area belongs to the price.
+    expect(context.drawn.filter(({ color }) => color === COLORS.area)).toHaveLength(style === 'line' ? 1 : 0);
+  });
+
+  it('names the averages next to the latest price', () => {
+    const { context } = draw(chart);
+    expect(context.texts()).toEqual(expect.arrayContaining(['361.00', 'MA 50', 'MA 200']));
+    // An average has a name in every part of the history, but no latest price.
+    const past = draw(chart, { view: { from: 0, to: 100 } }).context.texts();
+    expect(past).toContain('MA 50');
+    expect(past).not.toContain('MA 200');
+    expect(past.filter((text) => /^\d+\.\d\d$/.test(text))).toEqual([]);
+  });
+
+  it('shows the relative strength with its two levels', () => {
+    const { context, scene } = draw(chart);
+    expect(context.texts()).toEqual(expect.arrayContaining(['RSI 14', '30', '70']));
+    const line = context.drawn.findLast(({ kind, color }) => kind === 'stroke' && color === COLORS.accent)!.steps;
+    expect(line[0][1]).toBeCloseTo(xOf(scene, 14));
+    // Nothing but gains.
+    expect(line.at(-1)![2]).toBeCloseTo(scene.strengthTop);
+    const levels = context.drawn.filter(({ kind, color }) => kind === 'stroke' && color === COLORS.muted);
+    expect(levels).toHaveLength(2);
+    for (const { steps } of levels) {
+      expect(steps[0][2]).toBeGreaterThan(scene.strengthTop);
+      expect(steps[0][2]).toBeLessThan(scene.strengthBottom);
+    }
   });
 });
 
@@ -262,6 +306,21 @@ describe('drawCursor', () => {
     };
     expect(dots(20)).toEqual(['line 1', 'accent']);
     expect(dots(60)).toEqual(['line 2', 'line 1', 'accent']);
+  });
+
+  it('follows the averages, and reads the pane it is in', () => {
+    const chart = withIndicators(year, new Set(['ma50', 'rsi']));
+    const dotsOf = (context: FakeContext) =>
+      context.drawn.filter(({ kind, steps }) => kind === 'fill' && steps[0]?.[0] === 'arc').map(({ color }) => color);
+    const { strengthTop, strengthBottom, volumeTop } = sceneOf(chart);
+    const middle = (strengthTop + strengthBottom) / 2;
+    const { context } = cursorOn(chart, { index: 100, y: middle });
+    expect(dotsOf(context)).toEqual(['line 1', 'accent', 'accent']);
+    expect(context.texts()).toContain('50.0');
+    // The candles have no dot, but the average has.
+    expect(dotsOf(cursorOn(chart, { index: 100, y: 50 }, { style: 'candles' }).context)).toEqual(['line 1', 'accent']);
+    // Between the panes, there is nothing to read but the day.
+    expect(cursorOn(chart, { index: 100, y: volumeTop + 5 }).context.texts()).toHaveLength(1);
   });
 
   it('is cleared when there is no cursor', () => {
