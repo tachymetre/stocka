@@ -18,7 +18,7 @@ export function relativeChange(value: number, base: number | null | undefined): 
 
 /**
  * What a change is compared with: the first price on screen, or at the start of a day the
- * close of the day before, like in the headline.
+ * close of the day before, like in the headline. Null when there is no price on screen.
  */
 export function startingPrice(
   close: Float64Array,
@@ -26,9 +26,10 @@ export function startingPrice(
   reference: number | null,
 ): number | null {
   const { first, end } = visibleBars(view, close.length);
-  if (first === 0 && reference !== null) return reference;
-  for (let i = first; i < end; i++) if (!Number.isNaN(close[i])) return close[i];
-  return null;
+  let start = first;
+  while (start < end && Number.isNaN(close[start])) start++;
+  if (start === end) return null;
+  return first === 0 && reference !== null ? reference : close[start];
 }
 
 /** Change from the left edge of the chart to a bar, as a fraction; null without a price. */

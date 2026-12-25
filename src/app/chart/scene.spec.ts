@@ -133,6 +133,15 @@ describe('createScene', () => {
       expect(scene.high).toBeLessThan(40);
     });
 
+    it('has no line for a stock that opens after the visible part of the day', () => {
+      const afternoon = times.map((_, i) => (i < 10 ? NaN : 50));
+      const compared = [comparedLine('NYSE', afternoon, { reference: 49 })];
+      const morning = sceneOf(rising, { reference: 100, compared }, { view: { from: 0, to: 10 } });
+      expect(morning.lines.map(({ symbol }) => symbol)).toEqual(['AAPL']);
+      const day = sceneOf(rising, { reference: 100, compared });
+      expect(values(day, 10)[1]).toBeCloseTo((100 * 50) / 49 - 100);
+    });
+
     it.each([
       ['is still loading', null],
       ['was not traded yet', times.map(() => NaN)],
