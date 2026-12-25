@@ -22,6 +22,8 @@ interface Session {
 type Access = 'open' | 'session';
 
 const DAY = 86_400;
+/** Older than all prices that Yahoo has. Those begin with the S&P 500 on December 30, 1927. */
+const BEGINNING = Date.UTC(1900, 0) / 1000;
 
 /**
  * `15m` for a month because Yahoo returns hourly bars when asked for `30m`, and an
@@ -40,7 +42,7 @@ function chartWindow(dataset: Dataset, nowSeconds: number): Record<string, strin
       return { range: '1y', interval: '1d' };
     case 'max':
       return {
-        period1: String(nowSeconds - 99 * 365 * DAY),
+        period1: String(BEGINNING),
         period2: String(nowSeconds + DAY),
         interval: '1d',
       };

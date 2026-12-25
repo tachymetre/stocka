@@ -89,7 +89,9 @@ describe('GET /api/chart/:symbol', () => {
 
   it('asks for the full history by date, because range=max is downsampled', async () => {
     const { bars } = await json<ChartResponse>('/api/chart/AAPL?range=max');
-    expect(upstream('/chart/AAPL')[0]).toMatch(/period1=-?\d+&period2=\d+/);
+    const [, from] = /period1=(-?\d+)&period2=\d+/.exec(upstream('/chart/AAPL')[0])!;
+    // Nothing that Yahoo knows is older than the S&P 500 on that day.
+    expect(Number(from)).toBeLessThan(Date.UTC(1927, 11, 30) / 1000);
     expect(bars.t.length).toBeGreaterThan(11_000);
   });
 
