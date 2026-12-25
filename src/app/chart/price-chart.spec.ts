@@ -1,6 +1,12 @@
 import { contextOf, installFakeCanvas, resizeTo } from '../../testing/fake-canvas';
 import { change, find, readList, render, textOf } from '../../testing/render';
-import { barsAt, chartData, tradingMinutes, weekdays } from '../../testing/sample-bars';
+import {
+  barsAt,
+  chartData,
+  comparedLine,
+  tradingMinutes,
+  weekdays,
+} from '../../testing/sample-bars';
 import { MarketError } from '../data/market-api';
 import type { ShownChart } from '../data/quote-store';
 import type { ChartData } from './chart-data';
@@ -226,6 +232,77 @@ describe('PriceChart', () => {
       expect(textOf(find(page, '[role=alert] p'))).toBe('Yahoo is down.');
       find(page, 'button', 'Try again').click();
       expect(retried).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('comparing stocks', () => {
+    const { close } = daily.bars;
+    const together = shown(
+      chartData(daily.bars, {
+        compared: [
+          comparedLine('MSFT', close.map((price) => 5 * price)),
+          comparedLine('GOOG', close.map((_, i) => 2 * COUNT - i), { color: 3 }),
+          comparedLine('NEW', close.map((price, i) => (i < COUNT - 10 ? NaN : price)), { color: 2 }),
+        ],
+      }),
+    );
+    const keys = (page: Page) =>
+      [...page.nativeElement.querySelectorAll('.key')].map((key) => (key as HTMLElement).style.background);
+
+    it('says how much each stock has changed, next to the colour of its line', () => {
+      const { page } = show();
+      const { Change: change } = readList(page);
+      page.componentRef.setInput('chart', together);
+      page.detectChanges();
+      expect(readList(page)).toEqual({
+        Range: 'Dec 23, 2025 – Dec 23, 2026',
+        AAPL: change,
+        // It costs five times as much, but has gained the same.
+        MSFT: change,
+        GOOG: expect.stringMatching(/^▼ \d+\.\d\d%$/),
+        NEW: expect.stringMatching(/^▲ \d\.\d\d%$/),
+      });
+      expect(keys(page)).toEqual(['var(--line-0)', 'var(--line-1)', 'var(--line-3)', 'var(--line-2)']);
+    });
+
+    it('follows the crosshair, also into the time before a stock existed', () => {
+      const { page } = show({ chart: together });
+      press(page, 'ArrowLeft');
+      expect(Object.keys(readList(page))).toEqual(['Date', 'AAPL', 'MSFT', 'GOOG', 'NEW']);
+      for (let i = 0; i < 12; i++) press(page, 'ArrowLeft');
+      expect(readList(page)).toMatchObject({ Date: 'Dec 7, 2026', NEW: '–' });
+      const slider = find(page, '[role=slider]');
+      expect(slider.getAttribute('aria-label')).toBe('Price chart of AAPL, compared with MSFT, GOOG, NEW');
+      expect(slider.getAttribute('aria-valuetext')).toMatch(/^Date Dec 7, 2026, AAPL ▲ \d+\.\d\d%, MSFT ▲/);
+    });
+
+    it('says what is missing', () => {
+      const compared = [comparedLine('SLOW', null), comparedLine('NOPE', null, { problem: 'no prices' })];
+      const { page } = show({ chart: shown(chartData(daily.bars, { compared })) });
+      expect(readList(page)).toMatchObject({ SLOW: '…', NOPE: 'no prices' });
+    });
+
+    it('removes every stock but the first', () => {
+      const { page } = show({ chart: together });
+      const removed: string[] = [];
+      page.componentInstance.removed.subscribe((symbol) => removed.push(symbol));
+      const buttons = [...page.nativeElement.querySelectorAll('.chart-readout button')] as HTMLElement[];
+      expect(buttons.map((button) => button.ariaLabel)).toEqual(['Remove MSFT', 'Remove GOOG', 'Remove NEW']);
+      find(page, 'button', 'Remove GOOG').click();
+      expect(removed).toEqual(['GOOG']);
+    });
+
+    it('has no candles until the others are gone', () => {
+      const { page } = show();
+      const candles = find<HTMLButtonElement>(page, 'button', 'Candles');
+      candles.click();
+      change(page, { chart: together });
+      expect(candles.disabled).toBe(true);
+      expect(candles.ariaPressed).toBe('false');
+      expect(find(page, 'button', 'Line').ariaPressed).toBe('true');
+      change(page, { chart: shown() });
+      expect(candles.disabled).toBe(false);
+      expect(candles.ariaPressed).toBe('true');
     });
   });
 });

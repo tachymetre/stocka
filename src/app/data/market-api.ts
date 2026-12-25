@@ -9,11 +9,12 @@ import type {
   SearchMatch,
 } from '../../../shared/api';
 import { decodeBars } from '../../../shared/bars';
-import type { Bars } from '../../../shared/bars';
+import type { Bars, ClockOffsets } from '../../../shared/bars';
 
 export interface Chart {
   readonly quote: Quote;
   readonly bars: Bars;
+  readonly offsets?: ClockOffsets;
 }
 
 /** A failure that can be explained to the person in front of the screen. */
@@ -158,8 +159,8 @@ function searchUrl(text: string): string {
   return `/api/search?q=${encodeURIComponent(text.trim().toLowerCase())}`;
 }
 
-function toChart({ quote, bars }: ChartResponse): Chart {
-  return { quote, bars: decodeBars(bars) };
+function toChart({ quote, bars, offsets }: ChartResponse): Chart {
+  return { quote, bars: decodeBars(bars), offsets };
 }
 
 async function request<Received, T>(url: string, parse: (body: Received) => T): Promise<T> {

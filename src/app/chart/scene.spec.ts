@@ -1,8 +1,8 @@
 import { COLORS } from '../../testing/fake-canvas';
-import { barsAt, chartData, weekdays } from '../../testing/sample-bars';
+import { barsAt, chartData, comparedLine, weekdays } from '../../testing/sample-bars';
 import type { SampleBar } from '../../testing/sample-bars';
 import type { ChartData } from './chart-data';
-import { createScene, priceAt, xOf, yOf } from './scene';
+import { createScene, valueAt, valueOf, xOf, yOf } from './scene';
 import type { SceneInput } from './scene';
 
 const times = weekdays('2026-12-01', '2026-12-23');
@@ -70,7 +70,7 @@ describe('createScene', () => {
 
   it('converts between prices and positions in both directions', () => {
     const scene = sceneOf((i) => ({ close: 100 + i }));
-    expect(priceAt(scene, yOf(scene, 107.25))).toBeCloseTo(107.25);
+    expect(valueAt(scene, yOf(scene, 107.25))).toBeCloseTo(107.25);
   });
 
   it('centres bars in their slot', () => {
@@ -92,5 +92,67 @@ describe('createScene', () => {
       axisWidth: 50,
     });
     expect(scene.high).toBeGreaterThan(scene.low);
+  });
+
+  describe('comparing', () => {
+    const rising = (i: number) => ({ close: 100 + i, volume: 10 });
+    const doubling = times.map((_, i) => 3_000 * (1 + i / 16));
+    const values = (scene: ReturnType<typeof sceneOf>, index: number) =>
+      scene.lines.map((line) => Number(valueOf(line, index).toFixed(6)));
+
+    it('shows how much each stock has gained since the left edge, whatever it costs', () => {
+      const scene = sceneOf(rising, { compared: [comparedLine('MSFT', doubling)] });
+      expect(scene.lines.map(({ symbol }) => symbol)).toEqual(['AAPL', 'MSFT']);
+      expect(values(scene, 0)).toEqual([0, 0]);
+      expect(values(scene, 16)).toEqual([16, 100]);
+      expect(scene.high).toBeGreaterThan(100);
+      expect(yOf(scene, 0)).toBeLessThan(scene.priceBottom);
+    });
+
+    it('starts again from the new left edge after zooming', () => {
+      const compared = [comparedLine('MSFT', doubling)];
+      const scene = sceneOf(rising, { compared }, { view: { from: 8, to: 17 } });
+      expect(values(scene, 8)).toEqual([0, 0]);
+      expect(values(scene, 16)[1]).toBeCloseTo(100 / 3);
+      expect(scene.high).toBeLessThan(40);
+    });
+
+    it('compares a day with the previous close, as the headlines do', () => {
+      const compared = [comparedLine('MSFT', doubling, { reference: 2_000 })];
+      const day = { reference: 80, compared };
+      expect(values(sceneOf(rising, day), 0)).toEqual([25, 50]);
+      // The previous close belongs to the start of the day, not to a part of it.
+      expect(values(sceneOf(rising, day, { view: { from: 8, to: 17 } }), 8)).toEqual([0, 0]);
+    });
+
+    it('starts a younger stock with its first price', () => {
+      const young = doubling.map((price, i) => (i < 10 ? NaN : price));
+      const scene = sceneOf(rising, { compared: [comparedLine('NEW', young)] });
+      expect(valueOf(scene.lines[1], 9)).toBeNaN();
+      expect(valueOf(scene.lines[1], 10)).toBeCloseTo(0);
+      expect(scene.high).toBeLessThan(40);
+    });
+
+    it.each([
+      ['is still loading', null],
+      ['was not traded yet', times.map(() => NaN)],
+      ['cost less than nothing at the start', times.map((_, i) => i - 5)],
+    ])('has no line for a stock that %s', (_, close) => {
+      const scene = sceneOf(rising, { compared: [comparedLine('CL=F', close)] });
+      expect(scene.lines.map(({ symbol }) => symbol)).toEqual(['AAPL']);
+      expect(scene.inPercent).toBe(true);
+      expect(scene.high).toBeLessThan(20);
+    });
+
+    it('needs neither volume nor candles', () => {
+      const scene = sceneOf(rising, { compared: [comparedLine('MSFT', doubling)] }, { style: 'candles' });
+      expect(scene.style).toBe('line');
+      expect(scene.priceBottom).toBe(scene.volumeBottom);
+    });
+
+    it('never leaves room for losing more than everything', () => {
+      const crash = times.map((_, i) => (i === 0 ? 100 : 0.01));
+      expect(sceneOf(rising, { compared: [comparedLine('FTX', crash)] }).low).toBe(-100);
+    });
   });
 });

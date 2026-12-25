@@ -1,5 +1,5 @@
 import { encodeBars } from '../../shared/bars';
-import type { Bars } from '../../shared/bars';
+import type { Bars, ClockOffsets } from '../../shared/bars';
 import type {
   ChartResponse,
   Dataset,
@@ -92,8 +92,9 @@ export class FakeServer {
     this.answer(`/api/details/${encodeURIComponent(full.symbol)}`, details);
   }
 
-  chart(quote: Quote, dataset: Dataset, bars: Bars): void {
-    const body: ChartResponse = { quote, bars: encodeBars(bars, 60, 10 ** quote.decimals) };
+  chart(quote: Quote, dataset: Dataset, bars: Bars, offsets?: ClockOffsets): void {
+    const encoded = encodeBars(bars, 60, 10 ** quote.decimals);
+    const body: ChartResponse = { quote, bars: encoded, offsets };
     this.answer(chartUrl(quote.symbol, dataset), body);
   }
 

@@ -3,6 +3,7 @@ import { formatCompact, formatPrice } from '../shared/format';
 import type { ChartData, ChartStyle } from './chart-data';
 import { trackGestures } from './gestures';
 import type { GestureTarget, Point } from './gestures';
+import { WIDEST_PERCENT } from './labels';
 import { Navigator } from './navigator';
 import { drawCursor, drawPlot, setFont } from './painter';
 import type { Cursor } from './painter';
@@ -324,19 +325,9 @@ export class ChartEngine implements GestureTarget {
   /** Fits the widest label of the whole data set, so that the plot does not jump while zooming. */
   #measureAxis(): void {
     if (!this.#data) return;
-    const { bars, decimals } = this.#data;
-    let price = 0;
-    let volume = 0;
-    for (let i = 0; i < bars.close.length; i++) {
-      if (bars.high[i] > price) price = bars.high[i];
-      if (bars.volume[i] > volume) volume = bars.volume[i];
-    }
     setFont(this.#plot, this.#theme.fontFamily, this.#ratio);
-    const widest = Math.max(
-      this.#plot.measureText(formatPrice(price, decimals)).width,
-      this.#plot.measureText(formatCompact(volume)).width,
-    );
-    this.#axisWidth = Math.ceil(widest + LABEL_PADDING * this.#ratio);
+    const widths = widestLabels(this.#data).map((label) => this.#plot.measureText(label).width);
+    this.#axisWidth = Math.ceil(Math.max(...widths) + LABEL_PADDING * this.#ratio);
   }
 
   /**
@@ -359,4 +350,17 @@ export class ChartEngine implements GestureTarget {
     this.#theme = readTheme(this.#host);
     this.#drawAll();
   }
+}
+
+function widestLabels({ symbol, bars, decimals, compared }: ChartData): string[] {
+  if (compared.length > 0) {
+    return [WIDEST_PERCENT, symbol, ...compared.map((line) => line.symbol)];
+  }
+  let price = 0;
+  let volume = 0;
+  for (let i = 0; i < bars.close.length; i++) {
+    if (bars.high[i] > price) price = bars.high[i];
+    if (bars.volume[i] > volume) volume = bars.volume[i];
+  }
+  return [formatPrice(price, decimals), formatCompact(volume)];
 }

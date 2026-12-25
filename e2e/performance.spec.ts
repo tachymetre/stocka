@@ -13,7 +13,7 @@ function lookupTimes(page: Page): Promise<number[]> {
   return page.evaluate(() => performance.getEntriesByName('lookup').map(({ duration }) => duration));
 }
 
-test('the start page is two requests and less than 62 kB', async ({ page, stocka }) => {
+test('the start page is two requests and less than 65 kB', async ({ page, stocka }) => {
   await stocka.open();
   const files = await page.evaluate(() =>
     (performance.getEntries() as PerformanceResourceTiming[])
@@ -21,7 +21,7 @@ test('the start page is two requests and less than 62 kB', async ({ page, stocka
       .map(({ name, transferSize }) => ({ name: new URL(name).pathname, transferSize })),
   );
   expect(files.map(({ name }) => name)).toEqual(['/', expect.stringMatching(/^\/main-\w+\.js$/)]);
-  expect(files.reduce((sum, { transferSize }) => sum + transferSize, 0)).toBeLessThan(62_000);
+  expect(files.reduce((sum, { transferSize }) => sum + transferSize, 0)).toBeLessThan(65_000);
 });
 
 test('prices are on their way before the application has loaded', async ({ page, stocka }) => {
@@ -51,6 +51,7 @@ for (const [name, path] of [
   ['start page', '/'],
   ['linked stock', '/?symbol=AAPL'],
   ['linked time frame', '/?symbol=AAPL&range=5d'],
+  ['linked comparison', '/?symbol=AAPL&compare=MSFT+GOOG+SPY'],
   ['unknown symbol', '/?symbol=ZZZZ'],
 ] as const) {
   for (const [width, height] of [[1280, 800], [768, 1024], [390, 844]] as const) {
@@ -118,8 +119,42 @@ test('a lookup takes less than 150 ms, and less than 50 ms from memory', async (
   expect(median(times.slice(5))).toBeLessThan(50);
 });
 
-test('zooming through 46 years never blocks the page', async ({ page, stocka }) => {
-  await stocka.open('/?symbol=AAPL&range=max');
+test('a stock from memory is in the chart with the next frame', async ({ page, stocka }) => {
+  await stocka.open('/?symbol=AAPL');
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  for (const symbol of ['MSFT', 'GOOG', 'SPY']) {
+    await stocka.compareWith(symbol);
+    await expect(stocka.value(symbol)).toContainText('%');
+  }
+  await page.waitForLoadState('networkidle');
+  const times: number[] = [];
+  for (const symbol of ['MSFT', 'GOOG', 'SPY', 'MSFT', 'GOOG']) {
+    await stocka.button(`Remove ${symbol}`).click();
+    await expect(stocka.button(`Remove ${symbol}`)).toHaveCount(0);
+    await stocka.compare.fill(symbol);
+    times.push(
+      await stocka.compare.evaluate(
+        (field, symbol) =>
+          new Promise<number>((resolve) => {
+            const startedAt = performance.now();
+            (field as HTMLInputElement).form!.requestSubmit();
+            new MutationObserver(() => {
+              const names = [...document.querySelectorAll('.chart-readout dt')].map((name) => name.textContent!.trim());
+              if (names.includes(symbol)) resolve(performance.now() - startedAt);
+            }).observe(document.querySelector('.chart-readout')!, { subtree: true, childList: true, characterData: true });
+          }),
+        symbol,
+      ),
+    );
+  }
+  expect(median(times)).toBeLessThan(50);
+});
+
+for (const [name, path] of [
+  ['46 years', '/?symbol=AAPL&range=max'],
+  ['the whole history of four stocks', '/?symbol=AAPL&compare=MSFT+SPY+GOOG&range=max'],
+] as const) test(`zooming through ${name} never blocks the page`, async ({ page, stocka }) => {
+  await stocka.open(path);
   await stocka.expectQuote('Apple Inc.', '273.55');
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => {

@@ -5,7 +5,13 @@ import {
   installFakeCanvas,
   resizeTo,
 } from '../../testing/fake-canvas';
-import { barsAt, chartData, tradingMinutes, weekdays } from '../../testing/sample-bars';
+import {
+  barsAt,
+  chartData,
+  comparedLine,
+  tradingMinutes,
+  weekdays,
+} from '../../testing/sample-bars';
 import { ChartEngine } from './chart-engine';
 import type { ChartData } from './chart-data';
 import { fitViewport } from './viewport';
@@ -137,7 +143,7 @@ describe('drawing', () => {
 
   it('follows a change of the colour scheme', () => {
     show(year);
-    host.style.setProperty('--accent', 'rgb(1, 2, 3)');
+    host.style.setProperty('--line-0', 'rgb(1, 2, 3)');
     changeColorScheme();
     expect(plot().find('stroke', 'rgb(1, 2, 3)')).toBeDefined();
   });
@@ -267,6 +273,61 @@ describe('update', () => {
   it('starts from the beginning when there was nothing before', () => {
     engine.update(year);
     expect(view()).toEqual({ from: 0, to: COUNT });
+  });
+
+  describe('with another stock to compare', () => {
+    const together = chartData(year.bars, {
+      compared: [comparedLine('MSFT', year.bars.close.map((price) => 9 * price))],
+    });
+    /** Bars have the same width as long as the axis next to them does. */
+    const barWidth = () => {
+      const [first, second] = plot().drawn.findLast(({ kind }) => kind === 'stroke')!.steps;
+      return second[1] - first[1];
+    };
+
+    it('stays where it is, and puts the crosshair back on the same day', () => {
+      engine.setData(year, { from: 40, to: 140 });
+      hover(300);
+      nextFrame();
+      const [index, day] = [cursor(), overlay().texts().at(-1)];
+      const before = plot().repaints;
+      engine.update(together);
+      expect(plot().repaints).toBe(before + 1);
+      expect(view()).toEqual({ from: 40, to: 140 });
+      expect(cursor()).toBe(index);
+      expect(overlay().texts().at(-1)).toBe(day);
+      expect(plot().texts()).toContain('MSFT');
+    });
+
+    it('returns to candles when the last of them is gone', () => {
+      host.style.setProperty('--candle-up', 'green');
+      changeColorScheme();
+      show(year);
+      engine.setStyle('candles');
+      nextFrame();
+      engine.update(together);
+      expect(plot().find('fill', 'green')).toBeUndefined();
+      engine.update(year);
+      expect(plot().find('fill', 'green')).toBeDefined();
+    });
+
+    it('never changes the width of the axis while zooming', () => {
+      engine.setData(together, { from: 0, to: 100 });
+      const width = barWidth();
+      for (let i = 0; i < 5; i++) wheel(-120);
+      nextFrame();
+      const { from, to } = view();
+      expect(to - from).toBeLessThan(50);
+      expect(barWidth()).toBeCloseTo((width * 100) / (to - from));
+    });
+
+    it('makes room for long names', () => {
+      const long = comparedLine('NIFTY_FIN_SERVICE.NS', year.bars.close);
+      engine.setData(together, { from: 0, to: 100 });
+      const width = barWidth();
+      engine.update(chartData(year.bars, { compared: [long] }));
+      expect(barWidth()).toBeLessThan(width);
+    });
   });
 });
 

@@ -2,13 +2,14 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { PriceChart } from '../chart/price-chart';
 import type { Excerpt } from '../chart/price-chart';
 import { QuoteStore } from '../data/quote-store';
+import { SymbolSearch } from '../search/symbol-search';
 import { Headline } from './headline';
 import { HistoryTable } from './history-table';
 import { KeyStats } from './key-stats';
 
 @Component({
   selector: 'app-quote-page',
-  imports: [Headline, HistoryTable, KeyStats, PriceChart],
+  imports: [Headline, HistoryTable, KeyStats, PriceChart, SymbolSearch],
   host: { '[attr.aria-busy]': 'store.isLoading()' },
   template: `
     <app-headline [symbol]="store.lookup()?.symbol ?? ''" [quote]="store.quote()" />
@@ -20,9 +21,12 @@ import { KeyStats } from './key-stats';
       (frameChange)="store.changeFrame($event)"
       (frameLikely)="store.prefetchFrame($event)"
       (retry)="store.retry()"
+      (removed)="store.stopComparing($event)"
       (settled)="excerpt.set($event)"
       (drawn)="drawnIn.set($event)"
-    />
+    >
+      <app-symbol-search compare />
+    </app-price-chart>
     <app-key-stats
       [quote]="store.quote()"
       [details]="store.details()"
