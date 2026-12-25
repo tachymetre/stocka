@@ -5,16 +5,18 @@ import { formatAxisPercent, spreadOut } from './labels';
 import { logTicks, niceFloor, priceTicks } from './price-axis';
 import { valueAt, valueOf, xOf, yOf } from './scene';
 import type { PlotLine, Scene } from './scene';
+import type { Theme } from './theme';
 import type { TimeAxis } from './time-axis';
 import { visibleBars } from './viewport';
 
 type Context = CanvasRenderingContext2D;
 
 /** All sizes are CSS pixels and get multiplied by the ratio of the scene. */
-const FONT_SIZE = 11;
 const LINE_WIDTH = 1.75;
 const LABEL_GAP = 8;
 const MIN_CANDLE_WIDTH = 4;
+/** These get multiplied by the ratio for text. */
+const FONT_SIZE = 11;
 const PRICE_TICK_GAP = 44;
 const TIME_TICK_GAP = 64;
 const TAG_HEIGHT = 18;
@@ -38,8 +40,8 @@ interface Tag {
 /** Reused between frames, so that drawing allocates next to nothing. */
 let visible = new Int32Array(4096);
 
-export function setFont(context: Context, fontFamily: string, ratio: number): void {
-  context.font = `${FONT_SIZE * ratio}px ${fontFamily}`;
+export function setFont(context: Context, { fontFamily, textScale }: Theme, ratio: number): void {
+  context.font = `${FONT_SIZE * ratio * textScale}px ${fontFamily}`;
 }
 
 export function drawPlot(context: Context, scene: Scene, axis: TimeAxis): void {
@@ -47,7 +49,7 @@ export function drawPlot(context: Context, scene: Scene, axis: TimeAxis): void {
   const hasVolume = volumeTop < volumeBottom;
   context.fillStyle = theme.surface;
   context.fillRect(0, 0, width, height);
-  setFont(context, theme.fontFamily, ratio);
+  setFont(context, theme, ratio);
   context.textBaseline = 'middle';
 
   const tags = tagsOf(scene);
@@ -79,7 +81,7 @@ function linesOf({ style, lines }: Scene): PlotLine[] {
 
 /** The latest price, and the names of all other lines where they end. */
 function tagsOf(scene: Scene): Tag[] {
-  const { data, view, ratio, priceBottom, inPercent, lines } = scene;
+  const { data, view, ratio, textRatio, priceBottom, inPercent, lines } = scene;
   const count = data.bars.close.length;
   const last = visibleBars(view, count).end - 1;
   const tags = lines
@@ -92,20 +94,20 @@ function tagsOf(scene: Scene): Tag[] {
     })
     .filter(({ y }) => !Number.isNaN(y))
     .sort((a, b) => a.y - b.y);
-  const height = TAG_HEIGHT * ratio;
+  const height = TAG_HEIGHT * textRatio;
   const places = spreadOut(tags.map(({ y }) => y), height + ratio, height / 2, priceBottom - height / 2);
   return tags.map((tag, i) => ({ ...tag, y: places[i] }));
 }
 
 function drawGrid(context: Context, scene: Scene, axis: TimeAxis, tags: readonly Tag[]): void {
-  const { theme, ratio, plotWidth, priceBottom, volumeBottom, strengthBottom, height } = scene;
-  const { isLog, low, high, floor } = scene;
+  const { theme, ratio, textRatio, plotWidth, priceBottom, volumeBottom } = scene;
+  const { isLog, low, high, floor, strengthBottom, height } = scene;
   const line = Math.max(1, Math.floor(ratio));
   const labelX = plotWidth + LABEL_GAP * ratio;
 
-  const room = priceBottom / (PRICE_TICK_GAP * ratio);
+  const room = priceBottom / (PRICE_TICK_GAP * textRatio);
   const prices = isLog ? logTicks(low, high, room, floor) : priceTicks(low, high, room);
-  const times = axis.ticks(scene.view, scene.barWidth, TIME_TICK_GAP * ratio);
+  const times = axis.ticks(scene.view, scene.barWidth, TIME_TICK_GAP * textRatio);
 
   context.fillStyle = theme.grid;
   for (const { value } of prices) {
@@ -121,8 +123,8 @@ function drawGrid(context: Context, scene: Scene, axis: TimeAxis, tags: readonly
   for (const { value, decimals } of prices) {
     const y = yOf(scene, value);
     // No half labels at the top edge or behind a tag.
-    const isCovered = tags.some((tag) => Math.abs(y - tag.y) < TAG_HEIGHT * 0.8 * ratio);
-    if (y >= FONT_SIZE * 0.6 * ratio && !isCovered) {
+    const isCovered = tags.some((tag) => Math.abs(y - tag.y) < TAG_HEIGHT * 0.8 * textRatio);
+    if (y >= FONT_SIZE * 0.6 * textRatio && !isCovered) {
       context.fillText(formatValue(scene, value, decimals), labelX, y);
     }
   }
@@ -130,7 +132,7 @@ function drawGrid(context: Context, scene: Scene, axis: TimeAxis, tags: readonly
   const labelY = (strengthBottom + height) / 2;
   for (const { index, label, major } of times) {
     const x = xOf(scene, index);
-    if (x < 20 * ratio || x > plotWidth) continue;
+    if (x < 20 * textRatio || x > plotWidth) continue;
     context.fillStyle = major ? theme.ink : theme.muted;
     context.fillText(label, x, labelY);
   }
@@ -199,13 +201,13 @@ function drawStrength(context: Context, scene: Scene): void {
 }
 
 function drawStrengthLabels(context: Context, scene: Scene): void {
-  const { theme, ratio, plotWidth, strengthTop } = scene;
+  const { theme, ratio, textRatio, plotWidth, strengthTop } = scene;
   context.fillStyle = theme.muted;
   context.textAlign = 'left';
   for (const level of STRENGTH_LEVELS) {
     context.fillText(String(level), plotWidth + LABEL_GAP * ratio, yOfStrength(scene, level));
   }
-  context.fillText(STRENGTH_NAME, LABEL_GAP * ratio, strengthTop + FONT_SIZE * ratio);
+  context.fillText(STRENGTH_NAME, LABEL_GAP * ratio, strengthTop + FONT_SIZE * textRatio);
 }
 
 function yOfStrength({ strengthTop, strengthBottom }: Scene, value: number): number {
@@ -297,7 +299,7 @@ function drawVolumeLabel(context: Context, scene: Scene): void {
 }
 
 function drawReference(context: Context, scene: Scene): void {
-  const { theme, ratio, plotWidth } = scene;
+  const { theme, ratio, textRatio, plotWidth } = scene;
   const { reference, decimals } = scene.data;
   const line = Math.max(1, Math.floor(ratio));
   if (scene.inPercent) {
@@ -309,7 +311,7 @@ function drawReference(context: Context, scene: Scene): void {
   if (reference === null) return;
   const y = Math.round(yOf(scene, reference)) + line / 2;
   // Above the line, or below it when that would be outside.
-  const labelY = y + (y > 2 * FONT_SIZE * ratio ? -1 : 1) * FONT_SIZE * ratio;
+  const labelY = y + (y > 2 * FONT_SIZE * textRatio ? -1 : 1) * FONT_SIZE * textRatio;
   context.fillStyle = theme.muted;
   context.textAlign = 'left';
   context.fillText(`Previous close ${formatPrice(reference, decimals)}`, LABEL_GAP * ratio, labelY);
@@ -338,8 +340,8 @@ function drawTag(
   background: string,
   color: string,
 ): void {
-  const { ratio, plotWidth, width } = scene;
-  const height = TAG_HEIGHT * ratio;
+  const { ratio, textRatio, plotWidth, width } = scene;
+  const height = TAG_HEIGHT * textRatio;
   context.fillStyle = background;
   context.beginPath();
   context.roundRect(plotWidth + 2 * ratio, y - height / 2, width - plotWidth - 2 * ratio, height, 3 * ratio);
@@ -359,7 +361,7 @@ export function drawCursor(context: Context, scene: Scene, cursor: Cursor | null
   const line = Math.max(1, Math.floor(ratio));
   const x = xOf(scene, index);
   const y = cursor.y ?? (scene.lines.length > 0 ? yOf(scene, valueOf(scene.lines[0], index)) : Infinity);
-  setFont(context, theme.fontFamily, ratio);
+  setFont(context, theme, ratio);
   context.textBaseline = 'middle';
 
   context.fillStyle = theme.muted;
@@ -397,16 +399,17 @@ function drawDot(context: Context, { theme, ratio }: Scene, x: number, y: number
 }
 
 function drawTimeTag(context: Context, scene: Scene, x: number, label: string): void {
-  const { theme, ratio, plotWidth, strengthBottom } = scene;
+  const { theme, ratio, textRatio, plotWidth, strengthBottom } = scene;
   const labelWidth = context.measureText(label).width + 2 * LABEL_GAP * ratio;
   const labelX = Math.min(Math.max(x - labelWidth / 2, 0), plotWidth - labelWidth);
   context.fillStyle = theme.ink;
   context.beginPath();
-  context.roundRect(labelX, strengthBottom + 4 * ratio, labelWidth, TAG_HEIGHT * ratio, 3 * ratio);
+  const labelY = strengthBottom + 4 * textRatio;
+  context.roundRect(labelX, labelY, labelWidth, TAG_HEIGHT * textRatio, 3 * ratio);
   context.fill();
   context.fillStyle = theme.surface;
   context.textAlign = 'center';
-  context.fillText(label, labelX + labelWidth / 2, strengthBottom + (4 + TAG_HEIGHT / 2) * ratio);
+  context.fillText(label, labelX + labelWidth / 2, labelY + (TAG_HEIGHT / 2) * textRatio);
 }
 
 /** The whole history in a narrow strip. */

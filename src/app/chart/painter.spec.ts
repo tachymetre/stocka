@@ -92,6 +92,46 @@ describe('drawPlot', () => {
     for (let i = 1; i < heights.length; i++) expect(heights[i] - heights[i - 1]).toBeGreaterThan(11);
   });
 
+  it.each([1, 1.5, 2])('has room for text that is %d times as large, at any height', (textScale) => {
+    for (let height = 300; height < 460; height += 3) {
+      const { context, scene } = draw(year, { height, theme: { ...COLORS, textScale } });
+      expect(context.font).toBe(`${11 * textScale}px sans-serif`);
+      const labels = context.drawn.filter(({ kind }) => kind === 'text');
+      const prices = labels
+        .filter(({ x, y }) => x > WIDTH - AXIS && y <= scene.priceBottom)
+        .map(({ y }) => y)
+        .sort((a, b) => a - b);
+      // One of them is the latest price, which has a tag.
+      expect(prices.length).toBeGreaterThan(1);
+      expect(prices.length - 1).toBeLessThanOrEqual(scene.priceBottom / (44 * textScale) + 1);
+      for (let i = 1; i < prices.length; i++) {
+        expect(prices[i] - prices[i - 1]).toBeGreaterThan(14 * textScale);
+      }
+
+      const dates = labels.filter(({ y }) => y > scene.strengthBottom).map(({ x }) => x);
+      expect(dates.length).toBeGreaterThan(3);
+      for (let i = 1; i < dates.length; i++) {
+        expect(dates[i] - dates[i - 1]).toBeGreaterThanOrEqual(64 * textScale);
+      }
+      expect(scene.height - scene.strengthBottom).toBe(26 * textScale);
+    }
+  });
+
+  it.each([1, 2])('hides the labels behind the latest price, wherever that is (text × %d)', (textScale) => {
+    const days = weekdays('2025-12-23', '2026-12-23');
+    for (let price = 100; price < 360; price += 3) {
+      const bars = barsAt(days, (i) => ({ close: i < days.length - 1 ? 100 + i : price }));
+      const { context } = draw(chartData(bars), { theme: { ...COLORS, textScale } });
+      const heights = context.drawn
+        .filter(({ kind, x }) => kind === 'text' && x > WIDTH - AXIS)
+        .map(({ y }) => y)
+        .sort((a, b) => a - b);
+      for (let i = 1; i < heights.length; i++) {
+        expect(heights[i] - heights[i - 1]).toBeGreaterThan(14 * textScale);
+      }
+    }
+  });
+
   it('draws a labelled line at the previous close', () => {
     const { context, scene } = draw(chartData(year.bars, { reference: 120 }));
     expect(context.texts()).toContain('Previous close 120.00');
@@ -256,11 +296,14 @@ describe('comparing stocks', () => {
     expect(texts.filter((text) => !/^(-?\d+%|[A-Z]+)$/.test(text))).toEqual([]);
   });
 
-  it('writes no name over another one, even if all lines end at the same place', () => {
+  it.each([1, 2])('writes no name over another one, even if all lines end at the same place (text × %d)', (textScale) => {
     const same = [1, 2, 3].map((color) => comparedLine(`SAME${color}`, year.bars.close, { color }));
-    const { context, scene } = draw(chartData(year.bars, { compared: same }));
+    const theme = { ...COLORS, textScale };
+    const { context, scene } = draw(chartData(year.bars, { compared: same }), { theme });
     const heights = labels(context).map(({ y }) => y).sort((a, b) => a - b);
-    for (let i = 1; i < heights.length; i++) expect(heights[i] - heights[i - 1]).toBeGreaterThan(11);
+    for (let i = 1; i < heights.length; i++) {
+      expect(heights[i] - heights[i - 1]).toBeGreaterThan(14 * textScale);
+    }
     expect(heights[0]).toBeGreaterThanOrEqual(9);
     expect(heights.at(-1)).toBeLessThanOrEqual(scene.priceBottom);
   });
@@ -334,6 +377,17 @@ describe('drawCursor', () => {
     const { context } = cursorOn(year, { index: 20, y: 100 });
     expect(context.texts()).toContain('Jan 20, 2026');
     expect(context.texts().some((text) => /^\d+\.\d\d$/.test(text))).toBe(true);
+  });
+
+  it.each([1, 1.5, 2])('puts tags behind text that is %d times as large', (textScale) => {
+    const theme = { ...COLORS, textScale };
+    const { context, scene } = cursorOn(year, { index: 20, y: 100 }, { theme });
+    const tags = context.drawn.filter(({ kind, color }) => kind === 'fill' && color === 'ink');
+    expect(tags).toHaveLength(2);
+    for (const { steps } of tags) expect(steps[0].at(-1)).toBe(18 * textScale);
+    const [, , top, , height] = tags[1].steps[0];
+    expect(top).toBeGreaterThan(scene.strengthBottom);
+    expect(Number(top) + Number(height)).toBeLessThan(scene.height);
   });
 
   it('names the time on an intraday chart', () => {

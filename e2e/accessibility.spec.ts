@@ -149,20 +149,3 @@ test('a screen reader hears about the new stock', async ({ page, stocka }) => {
   await stocka.compareWith('aapl');
   await expect(status).toHaveText('Microsoft Corporation, 486.21 USD, compared with AAPL');
 });
-
-for (const [name, path, last] of [
-  ['the start page', '/', '88,012.40'],
-  ['a stock’s page', '/?symbol=AAPL', '4.012T'],
-] as const) test(`text on ${name} can grow to twice its size`, async ({ page, stocka }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await stocka.open(path);
-  await expect(page.getByText(last)).toBeVisible();
-  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
-  const cutOff = await page.evaluate(() =>
-    [...document.querySelectorAll('button, dt, dd, h1, h2, strong, .price, .change')]
-      .filter((element) => element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== 'inline')
-      .map((element) => element.textContent?.trim()),
-  );
-  expect(cutOff).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-});

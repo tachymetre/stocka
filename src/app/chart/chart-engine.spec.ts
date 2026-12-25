@@ -37,6 +37,10 @@ beforeEach(() => {
   views = [];
   cursors = [];
   timings = [];
+  start();
+});
+
+function start(): void {
   host = document.createElement('div');
   strip = document.createElement('div');
   document.body.replaceChildren(host, strip);
@@ -46,7 +50,7 @@ beforeEach(() => {
     drawn: (milliseconds) => timings.push(milliseconds),
   });
   resizeTo(800, 400);
-});
+}
 
 afterEach(() => engine.destroy());
 
@@ -139,6 +143,22 @@ describe('drawing', () => {
       expect(plot().repaints).toBeGreaterThan(before[0]);
       expect(history.repaints).toBeGreaterThan(before[1]);
     }
+  });
+
+  it('makes room for labels in the text size that is set in the browser', () => {
+    /** Between the start of the labels and the edge, without the gap in front of it. */
+    const roomForLabels = () => {
+      show(year);
+      const prices = plot().drawn.filter(({ kind, text }) => kind === 'text' && /\.\d\d$/.test(text));
+      return 800 - 8 - Math.min(...prices.map(({ x }) => x));
+    };
+    const usual = roomForLabels();
+    expect(usual).toBeGreaterThan(20);
+    engine.destroy();
+    document.documentElement.style.fontSize = '32px';
+    start();
+    expect(roomForLabels()).toBe(2 * usual);
+    expect(plot().font).toMatch(/^22px /);
   });
 
   it('follows a change of the colour scheme', () => {

@@ -334,7 +334,7 @@ export class ChartEngine implements GestureTarget {
   /** Fits the widest label of the whole data set, so that the plot does not jump while zooming. */
   #measureAxis(): void {
     if (!this.#data) return;
-    setFont(this.#plot, this.#theme.fontFamily, this.#ratio);
+    setFont(this.#plot, this.#theme, this.#ratio);
     const widths = widestLabels(this.#data).map((label) => this.#plot.measureText(label).width);
     this.#axisWidth = Math.ceil(Math.max(...widths) + LABEL_PADDING * this.#ratio);
   }
