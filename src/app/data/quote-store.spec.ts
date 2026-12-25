@@ -417,7 +417,10 @@ describe('QuoteStore', () => {
   });
 
   describe('following the prices', () => {
-    const OPEN = { start: Date.UTC(2026, 11, 23, 14, 30) / 1000, end: Date.UTC(2026, 11, 23, 21) / 1000 };
+    const OPEN = {
+      start: Date.UTC(2026, 11, 23, 14, 30) / 1000,
+      end: Date.UTC(2026, 11, 23, 21) / 1000,
+    };
     const YEAR = chartUrl('AAPL', '1y');
     /** A new price, some seconds later. */
     const trade = (symbol: string, price: number, seconds: number) =>
@@ -470,11 +473,30 @@ describe('QuoteStore', () => {
 
     it('does not contradict the chart when the two answers of a lookup are seconds apart', async () => {
       const day = barsAt([at('2026-12-23 15:59')], () => ({ close: 274 }));
-      server.chart(sampleQuote({ price: 274, session: OPEN, time: APPLE.time }), '1d', day);
-      server.chart(sampleQuote({ price: 275, session: OPEN, time: APPLE.time + 8 }), '1y', barsAt(weekdays('2025-12-23', '2026-12-23')));
-      store.lookUp('AAPL', '1d');
-      await settle();
+      const year = barsAt(weekdays('2025-12-23', '2026-12-23'));
+      const publish = (price: number, seconds: number, ...rest: ['1d' | '1y', typeof day]) => {
+        const time = APPLE.time + seconds;
+        server.chart(sampleQuote({ symbol: 'MSFT', price, session: OPEN, time }), ...rest);
+      };
+      publish(274, 0, '1d', day);
+      publish(275, 8, '1y', year);
+      const requests = await requestsDuring(() => store.lookUp('MSFT', '1d'));
+      const both = [chartUrl('MSFT', '1y'), chartUrl('MSFT', '1d')];
+      expect(requests).toEqual(expect.arrayContaining(both));
       expect([store.quote()!.price, priceInChart()]).toEqual([274, 274]);
+    });
+
+    it('never goes back to an older price from memory', async () => {
+      store.changeFrame('1d');
+      await settle();
+      store.changeFrame('1y');
+      trade('AAPL', 280, 5 * 60);
+      await store.refresh();
+      expect(store.quote()!.price).toBe(280);
+      // The chart of the day is five minutes old by now.
+      store.changeFrame('1d');
+      expect(store.chart()!.lookup.frame).toBe('1d');
+      expect(store.quote()!.price).toBe(280);
     });
 
     it('keeps the official opening price, which the minutes of a day do not know', async () => {
