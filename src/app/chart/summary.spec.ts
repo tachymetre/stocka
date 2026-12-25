@@ -1,5 +1,5 @@
 import { barsAt, chartData, weekdays } from '../../testing/sample-bars';
-import { changeAt, summarizeRange } from './summary';
+import { changeAt, changeUntil, summarizeRange } from './summary';
 
 const closes = [100, 110, 90, 120, 105];
 const bars = barsAt(weekdays('2026-12-14', '2026-12-18'), (i) => ({
@@ -43,6 +43,27 @@ describe('summarizeRange', () => {
   it('has nothing to say about the empty rest of a day', () => {
     expect(summarizeRange(data, { from: 5, to: 9 })).toBeNull();
     expect(summarizeRange(chartData(barsAt([])), { from: 0, to: 0 })).toBeNull();
+  });
+});
+
+describe('changeUntil', () => {
+  const young = Float64Array.of(NaN, NaN, 50, 60, 75);
+
+  it('says the same about the whole chart as its summary', () => {
+    for (const reference of [null, 95]) {
+      for (const view of [{ from: 0, to: 5 }, { from: 1, to: 4 }]) {
+        const line = { close: bars.close, reference };
+        const summary = summarizeRange(chartData(bars, { reference }), view)!;
+        expect(changeUntil(view.to - 1, line, view)).toBe(summary.change);
+      }
+    }
+  });
+
+  it('begins with the first price of a younger stock', () => {
+    const line = { close: young, reference: null };
+    expect(changeUntil(4, line, { from: 0, to: 5 })).toBeCloseTo(0.5);
+    expect(changeUntil(1, line, { from: 0, to: 5 })).toBeNull();
+    expect(changeUntil(1, line, { from: 0, to: 2 })).toBeNull();
   });
 });
 

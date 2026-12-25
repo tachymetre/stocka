@@ -1,4 +1,4 @@
-import type { EncodedBars } from './bars.ts';
+import type { ClockOffsets, EncodedBars } from './bars.ts';
 
 /** Price histories the server can deliver. The longer views are all cut from daily bars. */
 export const DATASETS = ['1d', '5d', '1mo', '1y', 'max'] as const;
@@ -33,6 +33,8 @@ export interface Quote {
 export interface ChartResponse {
   readonly quote: Quote;
   readonly bars: EncodedBars;
+  /** Only for bars within a day. Those of whole days are compared by date. */
+  readonly offsets?: ClockOffsets;
 }
 
 /** Slower-moving figures from a second source. Every field can be missing for a given instrument. */

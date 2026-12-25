@@ -26,9 +26,11 @@ import {
 } from '../shared/format';
 import type { ChartData, ChartStyle } from './chart-data';
 import { ChartEngine } from './chart-engine';
-import { changeAt, summarizeRange } from './summary';
+import { changeAt, changeUntil, describeOthers, summarizeRange } from './summary';
+import type { RangeSummary } from './summary';
 import { TIME_FRAMES } from './time-frame';
 import type { TimeFrame } from './time-frame';
+import { visibleBars } from './viewport';
 import type { Viewport } from './viewport';
 
 /** The part of a chart that is on screen. */
@@ -42,18 +44,22 @@ const SETTLE_MS = 100;
 
 const NO_VIEW: Viewport = { from: 0, to: 0 };
 const NO_DATA: ChartData = {
+  symbol: '',
   bars: createBars(0),
   time: new Float64Array(),
   intraday: false,
   decimals: 2,
   reference: null,
   previousClose: null,
+  compared: [],
 };
 
 interface Reading {
   readonly label: string;
   readonly value: string;
   readonly change?: number;
+  /** Position in the list of line colours, when this is about one of several stocks. */
+  readonly color?: number;
 }
 
 /** The chart with its buttons and readout. All drawing happens in `ChartEngine`. */
@@ -78,12 +84,17 @@ interface Reading {
         }
       </div>
       <div class="buttons" role="group" aria-label="Chart style">
-        <button type="button" [attr.aria-pressed]="style() === 'line'" (click)="setStyle('line')">
+        <button
+          type="button"
+          [attr.aria-pressed]="shownStyle() === 'line'"
+          (click)="setStyle('line')"
+        >
           Line
         </button>
         <button
           type="button"
-          [attr.aria-pressed]="style() === 'candles'"
+          [attr.aria-pressed]="shownStyle() === 'candles'"
+          [disabled]="isComparing()"
           (click)="setStyle('candles')"
         >
           Candles
@@ -94,15 +105,32 @@ interface Reading {
         <button type="button" aria-label="Zoom in" (click)="zoom('in')">+</button>
         <button type="button" (click)="zoom('reset')">Reset</button>
       </div>
+      <ng-content />
     </div>
 
-    <dl class="chart-readout">
+    <dl class="chart-readout" [class.comparing]="isComparing()">
       @for (reading of readings(); track $index) {
         <div>
-          <dt>{{ reading.label }}</dt>
+          <dt>
+            @if (reading.color !== undefined) {
+              <span class="key" [style.background]="'var(--line-' + reading.color + ')'"></span>
+            }
+            {{ reading.label }}
+          </dt>
           <dd [class.up]="(reading.change ?? 0) > 0" [class.down]="(reading.change ?? 0) < 0">
             {{ reading.value }}
           </dd>
+          @if (reading.color) {
+            <dd>
+              <button
+                type="button"
+                [attr.aria-label]="'Remove ' + reading.label"
+                (click)="remove(reading.label, $event)"
+              >
+                ×
+              </button>
+            </dd>
+          }
         </div>
       }
     </dl>
@@ -114,7 +142,7 @@ interface Reading {
         role="slider"
         aria-describedby="chart-help"
         aria-valuemin="1"
-        [attr.aria-label]="'Price chart of ' + name()"
+        [attr.aria-label]="description()"
         [attr.aria-valuemax]="barCount()"
         [attr.aria-valuenow]="(cursor() ?? barCount() - 1) + 1"
         [attr.aria-valuetext]="spoken()"
@@ -152,6 +180,8 @@ export class PriceChart {
   /** The pointer or the focus is on the button of a time frame. */
   readonly frameLikely = output<TimeFrame>();
   readonly retry = output();
+  /** Someone has seen enough of one of the compared stocks. */
+  readonly removed = output<string>();
   /** How long the last frame took, in milliseconds. */
   readonly drawn = output<number>();
 
@@ -161,21 +191,33 @@ export class PriceChart {
   protected readonly cursor = signal<number | null>(null);
   protected readonly barCount = computed(() => this.chart()?.data.bars.close.length ?? 0);
 
+  protected readonly isComparing = computed(() => !!this.chart()?.data.compared.length);
+  /** Several stocks can only be compared as lines. The choice comes back when they are gone. */
+  protected readonly shownStyle = computed(() => (this.isComparing() ? 'line' : this.style()));
+  protected readonly description = computed(
+    () => `Price chart of ${this.name()}${describeOthers(this.chart()?.data.compared ?? [])}`,
+  );
+
   /** The bar under the crosshair, or else a summary of everything that is visible. */
   protected readonly readings = computed<Reading[]>(() => {
     const data = this.chart()?.data;
     const cursor = this.cursor();
     if (!data) return [{ label: 'Range', value: this.error() ? '–' : '…' }];
-    const { bars, decimals, intraday } = data;
+    const { bars, decimals, intraday, compared } = data;
     const price = (value: number) => formatPrice(value, decimals);
+    const isPointing = cursor !== null && cursor < bars.close.length;
 
-    if (cursor !== null && cursor < bars.close.length) {
+    const range = summarizeRange(data, this.view());
+    if (!range) return [{ label: 'Range', value: 'No trades' }];
+    const when = isPointing
+      ? { label: intraday ? 'Time' : 'Date', value: formatBarTime(bars.time[cursor], intraday) }
+      : { label: 'Range', value: formatRange(range, intraday) };
+    if (compared.length > 0) return [when, ...compareLines(data, this.view(), cursor)];
+
+    if (isPointing) {
       const change = changeAt(data, cursor);
       return [
-        {
-          label: intraday ? 'Time' : 'Date',
-          value: formatBarTime(bars.time[cursor], intraday),
-        },
+        when,
         { label: 'Open', value: price(bars.open[cursor]) },
         { label: 'High', value: price(bars.high[cursor]) },
         { label: 'Low', value: price(bars.low[cursor]) },
@@ -185,16 +227,8 @@ export class PriceChart {
       ];
     }
 
-    const range = summarizeRange(data, this.view());
-    if (!range) return [{ label: 'Range', value: 'No trades' }];
-    const sameDay = intraday && formatDate(range.from) === formatDate(range.to);
     return [
-      {
-        label: 'Range',
-        value: sameDay
-          ? `${formatDate(range.from)}, ${formatTime(range.from)} – ${formatTime(range.to)}`
-          : `${formatDate(range.from)} – ${formatDate(range.to)}`,
-      },
+      when,
       { label: 'High', value: price(range.high) },
       { label: 'Low', value: price(range.low) },
       { label: 'Change', value: signed(range.change), change: range.change ?? 0 },
@@ -236,6 +270,12 @@ export class PriceChart {
     else this.#engine?.reset();
   }
 
+  protected remove(symbol: string, event: MouseEvent): void {
+    this.removed.emit(symbol);
+    // The button is gone, and with it the focus. Those who came with the keyboard need it.
+    if (event.detail === 0) this.#element.querySelector<HTMLElement>('#compare')?.focus();
+  }
+
   #show(chart: ShownChart | null): void {
     this.#engine ??= this.#createEngine();
     if (chart && chart.lookup === this.#shown?.lookup) this.#engine.update(chart.data);
@@ -265,6 +305,28 @@ export class PriceChart {
       drawn: (milliseconds) => this.drawn.emit(milliseconds),
     });
   }
+}
+
+function formatRange({ from, to }: RangeSummary, intraday: boolean): string {
+  return intraday && formatDate(from) === formatDate(to)
+    ? `${formatDate(from)}, ${formatTime(from)} – ${formatTime(to)}`
+    : `${formatDate(from)} – ${formatDate(to)}`;
+}
+
+/** The change of every stock, from the left edge to the crosshair or else to the right edge. */
+function compareLines(data: ChartData, view: Viewport, cursor: number | null): Reading[] {
+  const { symbol, bars, reference, compared } = data;
+  const until = cursor ?? visibleBars(view, bars.close.length).end - 1;
+  const main = { symbol, color: 0, close: bars.close, reference, problem: null };
+  return [main, ...compared].map(({ symbol, color, close, reference, problem }) => {
+    const change = close && changeUntil(until, { close, reference }, view);
+    return {
+      label: symbol,
+      value: problem ?? (close ? signed(change) : '…'),
+      change: change ?? 0,
+      color,
+    };
+  });
 }
 
 function signed(change: number | null): string {

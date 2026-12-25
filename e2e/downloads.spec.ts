@@ -52,6 +52,15 @@ test('saves the prices that the chart shows', async ({ page, stocka }) => {
   expect(zoomed.lines).toEqual(year.lines.slice(0, 1 + 164));
 });
 
+test('saves the prices of all compared stocks', async ({ page, stocka }) => {
+  await stocka.open('/?symbol=AAPL&compare=MSFT+GOOG');
+  await expect(stocka.value('GOOG')).toContainText('%');
+  const { name, lines } = await download(page, 'Price history');
+  expect(name).toBe('AAPL_MSFT_GOOG_history_2025-12-23_2026-12-23.csv');
+  expect(lines[0]).toBe('"date","open","high","low","close","volume","MSFT","GOOG"');
+  expect(lines[1]).toBe('"2026-12-23",276.99,278.45,271.38,273.55,59554756,486.21,311.04');
+});
+
 test('saves minutes with their time', async ({ page, stocka }) => {
   await stocka.open('/?symbol=AAPL&range=1d');
   await stocka.expectQuote('Apple Inc.', '273.55');

@@ -7,6 +7,8 @@ export { expect };
 export class Stocka {
   readonly page: Page;
   readonly field: Locator;
+  /** The search box that adds stocks to the chart. */
+  readonly compare: Locator;
   readonly suggestions: Locator;
   readonly heading: Locator;
   readonly price: Locator;
@@ -17,6 +19,7 @@ export class Stocka {
   constructor(page: Page) {
     this.page = page;
     this.field = page.getByRole('combobox', { name: 'Ticker symbol or company name' });
+    this.compare = page.getByRole('combobox', { name: 'Compare with' });
     this.suggestions = page.getByRole('listbox', { name: 'Matching symbols' }).getByRole('option');
     this.heading = page.getByRole('heading', { level: 1 });
     this.price = page.getByTestId('price');
@@ -48,6 +51,11 @@ export class Stocka {
     await this.field.press('Enter');
   }
 
+  async compareWith(text: string): Promise<void> {
+    await this.compare.fill(text);
+    await this.compare.press('Enter');
+  }
+
   /** Waits for a stock and for everything that belongs to it. */
   async expectQuote(name: string, price: string): Promise<void> {
     await expect(this.heading).toHaveText(name);
@@ -61,7 +69,8 @@ export class Stocka {
     return this.page
       .locator('dl > div')
       .filter({ has: this.page.getByText(label, { exact: true }) })
-      .locator('dd');
+      .locator('dd')
+      .first();
   }
 
   button(name: string): Locator {

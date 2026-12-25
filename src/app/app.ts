@@ -8,7 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { Title } from '@angular/platform-browser';
-import { relativeChange } from './chart/summary';
+import { describeOthers, relativeChange } from './chart/summary';
 import { QuoteStore } from './data/quote-store';
 import { LookupError } from './lookup-error';
 import { QuotePage } from './quote/quote-page';
@@ -56,9 +56,9 @@ export class App {
   /** Tells screen readers that the page changed although it never loaded again. */
   protected readonly announcement = computed(() => {
     const quote = this.store.quote();
-    return quote && !this.store.isLoading()
-      ? `${quote.name}, ${formatPrice(quote.price, quote.decimals)} ${quote.currency}`
-      : '';
+    if (!quote || this.store.isLoading()) return '';
+    const others = describeOthers(this.store.chart()?.data.compared ?? []);
+    return `${quote.name}, ${formatPrice(quote.price, quote.decimals)} ${quote.currency}${others}`;
   });
 
   constructor() {

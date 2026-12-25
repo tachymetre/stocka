@@ -10,6 +10,8 @@ export interface Theme {
   readonly up: string;
   readonly down: string;
   readonly volume: string;
+  /** The main stock, followed by those it is compared with. */
+  readonly lines: readonly { readonly color: string; readonly text: string }[];
   readonly fontFamily: string;
 }
 
@@ -26,6 +28,7 @@ export function readTheme(element: Element): Theme {
     up: color('candle-up'),
     down: color('candle-down'),
     volume: color('volume'),
+    lines: [0, 1, 2, 3].map((i) => ({ color: color(`line-${i}`), text: color(`on-line-${i}`) })),
     fontFamily: style.fontFamily || 'sans-serif',
   };
 }
