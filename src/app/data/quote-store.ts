@@ -104,7 +104,11 @@ export class QuoteStore {
   }
 
   /** Looks up what someone typed, in the time frame that is already selected. */
-  lookUp(text: string, frame = this.#lookup()?.frame ?? DEFAULT_TIME_FRAME): void {
+  lookUp(
+    text: string,
+    frame = this.#lookup()?.frame ?? DEFAULT_TIME_FRAME,
+    compared: readonly string[] = [],
+  ): void {
     const symbol = normalizeSymbol(text);
     if (!symbol) return;
     const lookup = { symbol, frame };
@@ -112,8 +116,8 @@ export class QuoteStore {
     if (symbol === this.#lookup()?.symbol) {
       this.#correctAddress(lookup);
     } else {
-      this.comparison.set([]);
-      history.pushState(null, '', lookupUrl(lookup));
+      this.comparison.set(compared);
+      history.pushState(null, '', this.#addressOf(lookup));
     }
     void this.#show(lookup);
   }
@@ -169,7 +173,11 @@ export class QuoteStore {
   }
 
   #correctAddress(lookup: Lookup): void {
-    history.replaceState(null, '', lookupUrl(lookup, this.comparison.symbols()));
+    history.replaceState(null, '', this.#addressOf(lookup));
+  }
+
+  #addressOf(lookup: Lookup): string {
+    return lookupUrl(lookup, this.comparison.symbols());
   }
 
   async #show(lookup: Lookup, startedAt = performance.now()): Promise<void> {

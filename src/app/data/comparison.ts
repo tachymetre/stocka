@@ -10,7 +10,7 @@ import type { Lookup } from './lookup';
 import { MarketError } from './market-api';
 import type { Chart, MarketApi } from './market-api';
 
-/** Together with the main stock, everyone can still tell this many lines apart. */
+/** With the main stock, that makes four lines. More of them are hard to follow in one chart. */
 export const MAX_COMPARED = 3;
 const DAY = 86_400;
 
