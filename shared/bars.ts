@@ -102,6 +102,23 @@ export function decodeBars(encoded: EncodedBars): Bars {
   return bars;
 }
 
+/**
+ * Seconds between the clock of an exchange and UTC, each with the first bar it counts for.
+ * There is more than one only when the clocks were changed in between.
+ */
+export type ClockOffsets = readonly (readonly [bar: number, seconds: number])[];
+
+/** The times of `Bars` in UTC, to put bars from different time zones next to each other. */
+export function toRealTime(time: Float64Array, offsets: ClockOffsets | undefined): Float64Array {
+  if (!offsets) return time;
+  const real = time.slice();
+  offsets.forEach(([first, seconds], i) => {
+    const end = offsets[i + 1]?.[0] ?? time.length;
+    for (let bar = first; bar < end; bar++) real[bar] -= seconds;
+  });
+  return real;
+}
+
 /** Index of the first bar at or after `time`; the bar count when there is none. */
 export function firstBarAt(times: Float64Array, time: number): number {
   let low = 0;

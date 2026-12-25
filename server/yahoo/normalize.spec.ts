@@ -268,7 +268,7 @@ describe('normalizeChart', () => {
   });
 
   it('keeps intraday times right on both sides of a clock change', () => {
-    const { bars } = normalizeChart(
+    const { bars, offsets } = normalizeChart(
       yahooChart({
         meta: { dataGranularity: '15m', regularMarketTime: utc('2026-11-02T15:00:00Z') },
         result: { timestamp: [utc('2026-10-30T13:30:00Z'), utc('2026-11-02T14:30:00Z'), utc('2026-11-02T14:45:00Z')] },
@@ -277,6 +277,12 @@ describe('normalizeChart', () => {
     expect([...decodeBars(bars).time]).toEqual(
       ['2026-10-30T09:30:00Z', '2026-11-02T09:30:00Z', '2026-11-02T09:45:00Z'].map(utc),
     );
+    // Four hours behind UTC until the second bar, and five from then on.
+    expect(offsets).toEqual([[0, -4 * 3600], [1, -5 * 3600]]);
+  });
+
+  it('leaves the distance to UTC out where only the date counts', () => {
+    expect(normalizeChart(yahooChart())).not.toHaveProperty('offsets');
   });
 
   it('accepts a listing that has not traded yet', () => {

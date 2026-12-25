@@ -1,6 +1,6 @@
 import type { ChartResponse, Quote, QuoteDetails, SearchMatch } from '../../shared/api.ts';
 import { createBars, encodeBars } from '../../shared/bars.ts';
-import type { Bars } from '../../shared/bars.ts';
+import type { Bars, ClockOffsets } from '../../shared/bars.ts';
 import { ApiError } from '../errors.ts';
 import { ZoneClock } from './zone-clock.ts';
 
@@ -55,7 +55,7 @@ export function normalizeChart(raw: unknown): ChartResponse {
   const daily = interval === DAY;
   const step = daily ? DAY : MINUTE;
   const offset = offsetIn(text(meta['exchangeTimezoneName']), number(meta['gmtoffset']) ?? 0);
-  const bars = readBars(result, interval, step, offset);
+  const { bars, offsets } = readBars(result, interval, step, offset);
   const price = number(meta['regularMarketPrice']) ?? bars.close.at(-1);
   // Some delisted stocks still have a name, but nothing else.
   if (price === undefined) throw new ApiError('not_found', 'Yahoo has no prices for this symbol.');
@@ -87,7 +87,8 @@ export function normalizeChart(raw: unknown): ChartResponse {
     zone: text(meta['timezone']) ?? '',
     session: session(meta),
   };
-  return { quote, bars: encodeBars(bars, step, 10 ** priceDecimals(bars, decimals)) };
+  const encoded = encodeBars(bars, step, 10 ** priceDecimals(bars, decimals));
+  return daily ? { quote, bars: encoded } : { quote, bars: encoded, offsets };
 }
 
 /** Seconds per bar. '1m', '5m' and '1h' are intraday; '1d' and the coarser '1wk' and '1mo' are not. */
@@ -101,7 +102,7 @@ function readBars(
   interval: number,
   step: number,
   offset: (time: number) => number,
-): Bars {
+): { bars: Bars; offsets: ClockOffsets } {
   const meta = object(result['meta']);
   const times = array(result['timestamp']);
   const columns = object(array(object(result['indicators'])['quote'])[0]);
@@ -117,6 +118,7 @@ function readBars(
   const newest = times.findLastIndex((time) => isRegular(number(time) ?? NaN));
 
   const bars = createBars(times.length);
+  const offsets: [number, number][] = [];
   let n = 0;
   for (let i = 0; i <= newest; i++) {
     const utc = number(times[i]);
@@ -152,7 +154,8 @@ function readBars(
     o ??= c;
     h = Math.max(h ?? c, o, c);
     l = Math.min(l ?? c, o, c);
-    const time = Math.floor((utc + offset(utc)) / step) * step;
+    const shift = offset(utc);
+    const time = Math.floor((utc + shift) / step) * step;
 
     // While the market is open, the latest price comes as one more row. It belongs
     // to the bar that is still running, and repeats that bar when it is a whole day.
@@ -165,6 +168,7 @@ function readBars(
       continue;
     }
 
+    if (offsets.at(-1)?.[1] !== shift) offsets.push([n, shift]);
     bars.time[n] = time;
     bars.open[n] = o;
     bars.high[n] = h;
@@ -174,7 +178,7 @@ function readBars(
     n++;
   }
 
-  return {
+  const filled = {
     time: bars.time.subarray(0, n),
     open: bars.open.subarray(0, n),
     high: bars.high.subarray(0, n),
@@ -182,6 +186,7 @@ function readBars(
     close: bars.close.subarray(0, n),
     volume: bars.volume.subarray(0, n),
   };
+  return { bars: filled, offsets };
 }
 
 /** Funds have a single price per day. It arrives in the evening, first only as the current price. */

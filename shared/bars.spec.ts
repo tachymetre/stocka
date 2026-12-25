@@ -1,6 +1,13 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { appendBars, createBars, decodeBars, encodeBars, firstBarAt } from './bars.ts';
+import {
+  appendBars,
+  createBars,
+  decodeBars,
+  encodeBars,
+  firstBarAt,
+  toRealTime,
+} from './bars.ts';
 import type { Bars } from './bars.ts';
 
 type Row = [time: number, open: number, high: number, low: number, close: number, volume: number];
@@ -106,6 +113,18 @@ describe('firstBarAt', () => {
       [200, 1, 1, 1, 1, 1],
     ]);
     expect(firstBarAt(gappy.time, 101)).toBe(1);
+  });
+});
+
+describe('toRealTime', () => {
+  it('leaves the clock of the exchange behind, also when that was changed', () => {
+    const wallClock = Float64Array.of(1_000, 2_000, 3_000);
+    expect([...toRealTime(wallClock, [[0, -100], [2, 50]])]).toEqual([1_100, 2_100, 2_950]);
+  });
+
+  it('keeps dates as they are', () => {
+    const days = Float64Array.of(86_400, 172_800);
+    expect(toRealTime(days, undefined)).toBe(days);
   });
 });
 
