@@ -1,5 +1,12 @@
 import { COLORS, FakeContext, installFakeCanvas } from '../../testing/fake-canvas';
-import { at, barsAt, chartData, tradingMinutes, weekdays } from '../../testing/sample-bars';
+import {
+  at,
+  barsAt,
+  chartData,
+  comparedLine,
+  tradingMinutes,
+  weekdays,
+} from '../../testing/sample-bars';
 import type { ChartData } from './chart-data';
 import { drawCursor, drawHistory, drawPlot } from './painter';
 import type { Cursor } from './painter';
@@ -105,6 +112,65 @@ describe('drawPlot', () => {
   });
 });
 
+describe('comparing stocks', () => {
+  const [MAIN, FIRST, SECOND] = COLORS.lines.map(({ color }) => color);
+  const falling = year.time.length;
+  const compared = [
+    comparedLine('MSFT', year.bars.close.map((_, i) => 400 - i)),
+    comparedLine('GOOG', year.bars.close.map((_, i) => (i < 200 ? NaN : 7)), { color: 2 }),
+  ];
+  const chart = chartData(year.bars, { compared });
+  const labels = (context: FakeContext) => context.drawn.filter(({ kind, x }) => kind === 'text' && x > WIDTH - AXIS);
+
+  it('draws a line for each, all from the same point on, and the main one on top', () => {
+    const { context, scene } = draw(chart);
+    const strokes = context.drawn.filter(({ kind }) => kind === 'stroke');
+    expect(strokes.map(({ color }) => color)).toEqual([SECOND, FIRST, MAIN]);
+    const [, first, main] = strokes.map(({ steps }) => steps);
+    expect(main[0][2]).toBeCloseTo(yOf(scene, 0));
+    expect(first[0][2]).toBeCloseTo(yOf(scene, 0));
+    // From 400 down to 400 minus one per day.
+    const last = first[first.length - 1];
+    expect(last[2]).toBeCloseTo(yOf(scene, (-100 * (falling - 1)) / 400));
+  });
+
+  it('begins the line of a younger stock on its first day', () => {
+    const { context, scene } = draw(chart);
+    const line = context.find('stroke', SECOND)!.steps;
+    expect(line[0][1]).toBeCloseTo(xOf(scene, 200));
+    expect(line).toHaveLength(falling - 200);
+  });
+
+  it('fills nothing below the lines', () => {
+    expect(draw(chart).context.find('fill', COLORS.area)).toBeUndefined();
+  });
+
+  it('writes percentages on the axis, and the names where the lines end', () => {
+    const { context } = draw(chart);
+    const texts = labels(context).map(({ text }) => text);
+    expect(texts).toEqual(expect.arrayContaining(['AAPL', 'MSFT', 'GOOG', '100%', '-50%']));
+    expect(texts.filter((text) => !/^(-?\d+%|[A-Z]+)$/.test(text))).toEqual([]);
+  });
+
+  it('writes no name over another one, even if all lines end at the same place', () => {
+    const same = [1, 2, 3].map((color) => comparedLine(`SAME${color}`, year.bars.close, { color }));
+    const { context, scene } = draw(chartData(year.bars, { compared: same }));
+    const heights = labels(context).map(({ y }) => y).sort((a, b) => a - b);
+    for (let i = 1; i < heights.length; i++) expect(heights[i] - heights[i - 1]).toBeGreaterThan(11);
+    expect(heights[0]).toBeGreaterThanOrEqual(9);
+    expect(heights.at(-1)).toBeLessThanOrEqual(scene.priceBottom);
+  });
+
+  it('keeps the names while an older part is on screen', () => {
+    const { context } = draw(chart, { view: { from: 0, to: 100 } });
+    const texts = labels(context).map(({ text }) => text);
+    expect(texts).toContain('MSFT');
+    // Not traded in this part.
+    expect(texts).not.toContain('GOOG');
+    expect(context.find('stroke', SECOND)).toBeUndefined();
+  });
+});
+
 describe('candles', () => {
   const [monday, ...rest] = weekdays('2026-12-14', '2026-12-23');
   const bars = barsAt([monday, ...rest], (i) =>
@@ -182,6 +248,20 @@ describe('drawCursor', () => {
       expect(x).toBeGreaterThanOrEqual(0);
       expect(x + width).toBeLessThanOrEqual(WIDTH - AXIS);
     }
+  });
+
+  it('puts a dot on every line that has a price on that day', () => {
+    const young = year.bars.close.map((price, i) => (i < 50 ? NaN : price * 2));
+    const compared = [comparedLine('MSFT', year.bars.close), comparedLine('NEW', young, { color: 2 })];
+    const dots = (index: number) => {
+      const { context } = cursorOn(chartData(year.bars, { compared }), { index, y: 100 });
+      expect(context.texts().some((text) => /^-?\d+\.\d+%$/.test(text))).toBe(true);
+      return context.drawn
+        .filter(({ kind, steps }) => kind === 'fill' && steps[0]?.[0] === 'arc')
+        .map(({ color }) => color);
+    };
+    expect(dots(20)).toEqual(['line 1', 'accent']);
+    expect(dots(60)).toEqual(['line 2', 'line 1', 'accent']);
   });
 
   it('is cleared when there is no cursor', () => {

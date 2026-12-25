@@ -2,7 +2,7 @@ import { Injector, Service, afterNextRender, computed, inject, signal } from '@a
 import { SYMBOL_PATTERN, normalizeSymbol } from '../../../shared/api';
 import type { Quote, QuoteDetails, SearchMatch } from '../../../shared/api';
 import { appendBars } from '../../../shared/bars';
-import type { Bars } from '../../../shared/bars';
+import type { Bars, ClockOffsets } from '../../../shared/bars';
 import type { ChartData } from '../chart/chart-data';
 import {
   DEFAULT_TIME_FRAME,
@@ -13,7 +13,8 @@ import {
 } from '../chart/time-frame';
 import type { TimeFrame } from '../chart/time-frame';
 import type { Viewport } from '../chart/viewport';
-import { lookupUrl, readLookup } from './lookup';
+import { Comparison } from './comparison';
+import { lookupUrl, readCompared, readLookup } from './lookup';
 import type { Lookup } from './lookup';
 import { MarketApi, MarketError } from './market-api';
 import type { Chart } from './market-api';
@@ -27,6 +28,8 @@ export interface ShownChart {
   readonly view: Viewport;
   /** The answers this was made from, to notice when nothing changed. */
   readonly sources: readonly Chart[];
+  /** For bars within a day: how to compare them with those of other exchanges. */
+  readonly offsets?: ClockOffsets;
 }
 
 export type Details =
@@ -60,10 +63,18 @@ export class QuoteStore {
   /** The details that belong below the current quote. Answers to earlier requests come too late. */
   #awaited: Promise<QuoteDetails> | null = null;
 
+  readonly comparison = new Comparison(this.#api);
+
   /** What was asked for. The rest may still belong to the lookup before. */
   readonly lookup = this.#lookup.asReadonly();
   readonly quote = this.#quote.asReadonly();
-  readonly chart = this.#chart.asReadonly();
+  readonly chart = computed(() => {
+    const chart = this.#chart();
+    if (!chart || this.comparison.symbols().length === 0) return chart;
+    const { data, lookup, offsets } = chart;
+    const compared = this.comparison.linesFor(data, lookup.frame, offsets);
+    return { ...chart, data: { ...data, compared } };
+  });
   readonly details = this.#details.asReadonly();
   /** Why there is nothing to show for the symbol. */
   readonly error = this.#error.asReadonly();
@@ -83,8 +94,13 @@ export class QuoteStore {
   /** Shows what the address bar says: at the start, and after Back and Forward. */
   openLocation(startedAt = performance.now()): void {
     const lookup = readLookup(location.search);
-    if (lookup) void this.#show(lookup, startedAt);
-    else this.#close();
+    if (!lookup) {
+      this.#close();
+      return;
+    }
+    const compared = readCompared(location.search);
+    this.comparison.set(compared.filter((symbol) => symbol !== lookup.symbol));
+    void this.#show(lookup, startedAt);
   }
 
   /** Looks up what someone typed, in the time frame that is already selected. */
@@ -93,9 +109,28 @@ export class QuoteStore {
     if (!symbol) return;
     const lookup = { symbol, frame };
     // Back leads to the previous stock, not through every time frame that was tried.
-    if (symbol === this.#lookup()?.symbol) history.replaceState(null, '', lookupUrl(lookup));
-    else history.pushState(null, '', lookupUrl(lookup));
+    if (symbol === this.#lookup()?.symbol) {
+      this.#correctAddress(lookup);
+    } else {
+      this.comparison.set([]);
+      history.pushState(null, '', lookupUrl(lookup));
+    }
     void this.#show(lookup);
+  }
+
+  /** Adds another stock to the chart. */
+  compareWith(text: string): void {
+    const lookup = this.#lookup();
+    const symbol = normalizeSymbol(text);
+    if (!lookup || !symbol || symbol === lookup.symbol || !this.comparison.add(symbol)) return;
+    this.#correctAddress(lookup);
+    this.comparison.load(lookup);
+  }
+
+  stopComparing(symbol: string): void {
+    const lookup = this.#lookup();
+    this.comparison.remove(symbol);
+    if (lookup) this.#correctAddress(lookup);
   }
 
   changeFrame(frame: TimeFrame): void {
@@ -116,12 +151,25 @@ export class QuoteStore {
   /** Someone is about to choose this time frame. */
   prefetchFrame(frame: TimeFrame): void {
     const lookup = this.#lookup();
-    if (lookup) this.#api.prefetchChart(lookup.symbol, datasetFor(frame));
+    if (!lookup) return;
+    for (const symbol of [lookup.symbol, ...this.comparison.symbols()]) {
+      this.#api.prefetchChart(symbol, datasetFor(frame));
+    }
   }
 
   /** Someone is about to look this up. */
   prefetchSymbol(symbol: string): void {
     this.#api.prefetchChart(symbol, '1y');
+  }
+
+  /** Someone is about to add this to the chart. */
+  prefetchCompared(symbol: string): void {
+    const lookup = this.#lookup();
+    if (lookup) this.#api.prefetchChart(symbol, datasetFor(lookup.frame));
+  }
+
+  #correctAddress(lookup: Lookup): void {
+    history.replaceState(null, '', lookupUrl(lookup, this.comparison.symbols()));
   }
 
   async #show(lookup: Lookup, startedAt = performance.now()): Promise<void> {
@@ -141,10 +189,12 @@ export class QuoteStore {
     if (isShown) void this.#showDetails(symbol, details);
 
     const dataset = datasetFor(frame);
-    const [recent, wanted] = await Promise.allSettled([
+    const charts = Promise.allSettled([
       this.#api.chart(symbol, '1y'),
       this.#api.chart(symbol, dataset),
     ]);
+    this.comparison.load(lookup);
+    const [recent, wanted] = await charts;
     if (this.#lookup() !== lookup) return;
     // A failed refresh is no reason to take away older data that is still in memory.
     if (recent.status === 'rejected' && !this.#api.peekChart(symbol, '1y')) {
@@ -188,7 +238,8 @@ export class QuoteStore {
     if (isUpdate && sameItems(shown.sources, sources)) return true;
     const bars = own?.bars ?? (full ? appendBars(full.bars, recent.bars) : recent.bars);
     const data = toChartData(frame, bars, recent.quote);
-    this.#chart.set({ lookup, data, view: viewportFor(frame, data.time), sources });
+    const view = viewportFor(frame, data.time);
+    this.#chart.set({ lookup, data, view, sources, offsets: own?.offsets });
     if (!isUpdate) this.#measure(startedAt);
     return true;
   }
@@ -216,6 +267,7 @@ export class QuoteStore {
 
   #close(): void {
     this.#lookup.set(null);
+    this.comparison.set([]);
     this.#clear();
   }
 
@@ -249,12 +301,14 @@ function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {
   const intraday = !isDaily(frame) && bars.time.some((time) => time % DAY !== 0);
   const isLastOfToday = !intraday && bars.time.at(-1) === Math.floor(quote.time / DAY) * DAY;
   return {
+    symbol: quote.symbol,
     bars,
     time: frame === '1d' ? withRestOfDay(bars.time, quote.session, Date.now() / 1000) : bars.time,
     intraday,
     decimals: quote.decimals,
     reference: frame === '1d' ? quote.previousClose : null,
     previousClose: isLastOfToday ? quote.previousClose : null,
+    compared: [],
   };
 }
 

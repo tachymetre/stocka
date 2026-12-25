@@ -260,3 +260,64 @@ describe('SymbolSearch', () => {
     });
   });
 });
+
+describe('the search box for other stocks', () => {
+  beforeEach(async () => {
+    store.lookUp('AAPL', '5d');
+    server.stock({ symbol: 'AMZN' });
+    page = render(SymbolSearch, { compare: true });
+    field = find<HTMLInputElement>(page, 'input');
+    field.focus();
+    await settle();
+  });
+
+  it('adds what was typed to the chart, and is empty for the next one', async () => {
+    type('amat');
+    await press('Enter');
+    expect(store.lookup()!.symbol).toBe('AAPL');
+    expect(store.comparison.symbols()).toEqual(['AMAT']);
+    expect(field.value).toBe('');
+    expect(document.activeElement).toBe(field);
+    type('amzn');
+    await press('Enter');
+    expect(store.comparison.symbols()).toEqual(['AMAT', 'AMZN']);
+  });
+
+  it('suggests symbols, and gets the prices for the current time frame ready', async () => {
+    await search('app');
+    expect(options()).toEqual(['AAPL', 'AMAT']);
+    const [, option] = page.nativeElement.querySelectorAll('[role=option]');
+    option.dispatchEvent(new PointerEvent('pointerenter'));
+    expect(server.countOf(chartUrl('AMAT', '5d'))).toBe(1);
+    (option as HTMLElement).click();
+    await page.whenStable();
+    expect(store.comparison.symbols()).toEqual(['AMAT']);
+    expect(options()).toEqual([]);
+  });
+
+  it('can be told apart from the other box by everyone', async () => {
+    const other = render(SymbolSearch);
+    await search('app');
+    await press('ArrowDown');
+    expect(field.id).toBe('compare');
+    expect(textOf(find(page, 'label'))).toBe('Compare with');
+    expect(find(page, 'label').getAttribute('for')).toBe('compare');
+    expect(field.getAttribute('aria-controls')).toBe(find(page, '[role=listbox]').id);
+    expect(field.getAttribute('aria-activedescendant')).toBe(find(page, '[aria-selected=true]').id);
+    expect(find(other, 'input').getAttribute('aria-controls')).not.toBe(field.getAttribute('aria-controls'));
+    expect(page.nativeElement.querySelector('[role=search]')).toBeNull();
+  });
+
+  it('says when there are enough', async () => {
+    for (const symbol of ['AMAT', 'AMZN']) store.compareWith(symbol);
+    await page.whenStable();
+    expect(field.placeholder).toBe('Compare with…');
+    store.compareWith('MSFT');
+    await page.whenStable();
+    expect(field.readOnly).toBe(true);
+    expect(field.placeholder).toBe('No more than 4 stocks');
+    store.stopComparing('AMZN');
+    await page.whenStable();
+    expect(field.readOnly).toBe(false);
+  });
+});
