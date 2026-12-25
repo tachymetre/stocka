@@ -18,6 +18,8 @@ export interface SceneInput {
   readonly data: ChartData;
   readonly view: Viewport;
   readonly style: ChartStyle;
+  /** Whether the same height is always the same change in percent, and not the same amount. */
+  readonly isLog: boolean;
   readonly theme: Theme;
   /** Device pixels per CSS pixel. */
   readonly ratio: number;
@@ -60,16 +62,24 @@ export interface Scene extends SceneInput {
   /** Values at the bottom and the top of the price pane: prices, or percentages. */
   readonly low: number;
   readonly high: number;
+  /** The least that a value can be: a price of 0, or a loss of 100%. */
+  readonly floor: number;
+  /** The value at the top, or its logarithm, and how many pixels there are for a difference of 1. */
+  readonly top: number;
+  readonly pixelsPerUnit: number;
   readonly maxVolume: number;
 }
 
 export function createScene(input: SceneInput): Scene {
-  const { data, view, ratio, width, height, axisWidth } = input;
+  const { data, view, isLog, ratio, width, height, axisWidth } = input;
   const { bars } = data;
   const inPercent = data.compared.length > 0;
   const style = inPercent ? 'line' : input.style;
   const lines = inPercent ? percentLines(data, view) : priceLines(data);
   const { first, end } = visibleBars(view, bars.close.length);
+  const floor = inPercent ? -100 : 0;
+  // Oil once cost less than nothing, and that has no logarithm.
+  const least = isLog ? 0 : -Infinity;
 
   let high = -Infinity;
   let low = Infinity;
@@ -81,7 +91,7 @@ export function createScene(input: SceneInput): Scene {
     let lowest = Infinity;
     for (let i = first; i < end; i++) {
       if (highs[i] > highest) highest = highs[i];
-      if (lows[i] < lowest) lowest = lows[i];
+      if (lows[i] < lowest && lows[i] > least) lowest = lows[i];
     }
     high = Math.max(high, highest * factor + shift);
     low = Math.min(low, lowest * factor + shift);
@@ -91,17 +101,21 @@ export function createScene(input: SceneInput): Scene {
     for (let i = first; i < end; i++) if (bars.volume[i] > maxVolume) maxVolume = bars.volume[i];
   }
   const baseline = inPercent ? 0 : data.reference;
-  if (baseline !== null) {
+  if (baseline !== null && baseline > floor + least) {
     high = Math.max(high, baseline);
     low = Math.min(low, baseline);
   }
-  if (high < low) [low, high] = [0, 1];
-  // Nothing trades below zero or loses more than everything, so do not leave room for it.
-  const floor = inPercent ? -100 : 0;
+  if (high < low) [low, high] = [1, 2];
+
+  const toHeight = (value: number) => (isLog ? Math.log(value - floor) : value);
+  const toValue = (height: number) => (isLog ? Math.exp(height) + floor : height);
   // A price that never moved still needs a scale around it. Its averages have rounding errors.
-  const size = Math.abs(high - floor);
-  const hasMoved = high - low > size * 1e-9;
-  const margin = hasMoved ? (high - low) * PRICE_MARGIN : size * 0.01 || 1;
+  const span = toHeight(high) - toHeight(low);
+  const size = isLog ? 1 : Math.abs(high - floor);
+  const margin = span > size * 1e-9 ? span * PRICE_MARGIN : size * 0.01 || 1;
+  const top = toHeight(high) + margin;
+  // There is nothing below the floor, so do not leave room for it.
+  const bottom = Math.max(toHeight(low) - margin, low < floor ? -Infinity : toHeight(floor));
 
   const gap = Math.round(PANE_GAP * ratio);
   const strengthBottom = height - Math.round(TIME_AXIS_HEIGHT * ratio);
@@ -109,6 +123,7 @@ export function createScene(input: SceneInput): Scene {
   const volumeBottom = data.strength ? strengthTop - gap : strengthBottom;
   const volumeHeight = maxVolume > 0 ? Math.round(volumeBottom * VOLUME_SHARE) : 0;
   const volumeTop = volumeBottom - volumeHeight;
+  const priceBottom = volumeHeight > 0 ? volumeTop - gap : volumeBottom;
   const plotWidth = width - axisWidth;
   return {
     ...input,
@@ -117,13 +132,16 @@ export function createScene(input: SceneInput): Scene {
     lines,
     plotWidth,
     barWidth: plotWidth / (view.to - view.from),
-    priceBottom: volumeHeight > 0 ? volumeTop - gap : volumeBottom,
+    priceBottom,
     volumeTop,
     volumeBottom,
     strengthTop,
     strengthBottom,
-    low: low >= floor ? Math.max(floor, low - margin) : low - margin,
-    high: high + margin,
+    low: toValue(bottom),
+    high: toValue(top),
+    floor,
+    top,
+    pixelsPerUnit: priceBottom / (top - bottom),
     maxVolume,
   };
 }
@@ -155,10 +173,13 @@ export function xOf(scene: Scene, index: number): number {
   return (index + 0.5 - scene.view.from) * scene.barWidth;
 }
 
-export function yOf(scene: Scene, value: number): number {
-  return ((scene.high - value) / (scene.high - scene.low)) * scene.priceBottom;
+export function yOf({ isLog, floor, low, top, pixelsPerUnit }: Scene, value: number): number {
+  // No place is low enough for what has no logarithm, so it goes to the bottom.
+  const height = isLog ? Math.log(Math.max(value, low) - floor) : value;
+  return (top - height) * pixelsPerUnit;
 }
 
-export function valueAt(scene: Scene, y: number): number {
-  return scene.high - (y / scene.priceBottom) * (scene.high - scene.low);
+export function valueAt({ isLog, floor, top, pixelsPerUnit }: Scene, y: number): number {
+  const height = top - y / pixelsPerUnit;
+  return isLog ? Math.exp(height) + floor : height;
 }

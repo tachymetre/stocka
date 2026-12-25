@@ -109,6 +109,30 @@ describe('PriceChart', () => {
     expect(plotOf(page).drawn.filter(({ steps }) => steps.length > 100)).not.toHaveLength(0);
   });
 
+  it('switches to a logarithmic scale and back, whatever stock is shown', () => {
+    const { page, settled } = show();
+    const button = find(page, 'button', 'Log scale');
+    const labels = () => plotOf(page).texts().join(' ');
+    expect(textOf(button)).toBe('Log');
+    expect(button.ariaPressed).toBe('false');
+    const linear = labels();
+    const before = settled.length;
+    button.click();
+    page.detectChanges();
+    expect(button.ariaPressed).toBe('true');
+    expect(labels()).not.toBe(linear);
+    // The same days are on screen, so nothing else has to follow.
+    expect(settled).toHaveLength(before);
+
+    change(page, { chart: shown(daily, 'MSFT') });
+    expect(button.ariaPressed).toBe('true');
+    expect(labels()).not.toBe(linear);
+    button.click();
+    page.detectChanges();
+    expect(button.ariaPressed).toBe('false');
+    expect(labels()).toBe(linear);
+  });
+
   it('zooms with the buttons', () => {
     const { page } = show();
     find(page, 'button', 'Zoom in').click();

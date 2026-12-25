@@ -229,6 +229,65 @@ test.describe('reading values', () => {
   });
 });
 
+test.describe('the logarithmic scale', () => {
+  const BLUE = '#2370cd';
+  const GREEN = '#00a888';
+
+  test('turns steady growth into a straight line', async ({ stocka }) => {
+    // Doubles every 100 days, ten times in a row.
+    await stocka.rewriteHistory('AAPL', Array.from({ length: 1_000 }, (_, i) => 2 ** (i / 100)));
+    await stocka.open('/?symbol=AAPL&range=max');
+    await expect(stocka.value('High')).toHaveText('1,016.93');
+    const bend = async () => {
+      const [start, middle, end] = await stocka.lineAt(BLUE, 0.1, 0.45, 0.8);
+      expect(start).toBeGreaterThan(end);
+      return middle - (start + end) / 2;
+    };
+    expect(await bend()).toBeGreaterThan(20);
+    await stocka.button('Log scale').click();
+    await expect.poll(async () => Math.abs(await bend())).toBeLessThan(2);
+  });
+
+  test('no longer lets the biggest winner flatten the others', async ({ stocka }) => {
+    await stocka.open('/?symbol=AAPL&compare=MSFT+GOOG&range=max');
+    await expect(stocka.value('GOOG')).toContainText('%');
+    // From the time when Google went public until today.
+    const rise = async () => {
+      const [then, now] = await stocka.lineAt(GREEN, 0.5, 0.9);
+      return then - now;
+    };
+    const change = await stocka.value('GOOG').innerText();
+    expect(await rise()).toBeLessThan(15);
+    await stocka.button('Log scale').click();
+    await expect.poll(rise).toBeGreaterThan(80);
+    // Only the picture is another one. The numbers stay.
+    await expect(stocka.value('GOOG')).toHaveText(change);
+  });
+
+  test('stays until it is switched off, for candles, time frames and other stocks', async ({ page, stocka }) => {
+    const linear = await stocka.fingerprint();
+    const button = stocka.button('Log scale');
+    await button.focus();
+    await page.keyboard.press('Space');
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(await stocka.fingerprint()).not.toBe(linear);
+
+    await stocka.button('Candles').click();
+    await stocka.button('5Y').click();
+    await stocka.lookUp('MSFT');
+    await stocka.expectQuote('Microsoft Corporation', '486.21');
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await stocka.lookUp('AAPL');
+    await stocka.expectQuote('Apple Inc.', '273.55');
+    await stocka.button('1Y').click();
+    await stocka.button('Line').click();
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await page.mouse.move(0, 0);
+    await expect.poll(() => stocka.fingerprint()).toBe(linear);
+  });
+});
+
 test.describe('the table below', () => {
   test('lists the days that the chart shows', async ({ page, stocka }) => {
     await expect(page.getByText('262 days in the chart')).toBeVisible();

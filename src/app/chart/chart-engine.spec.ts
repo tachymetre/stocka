@@ -159,6 +159,35 @@ describe('drawing', () => {
     expect(nextFrame()).toBe(0);
   });
 
+  it('switches to a logarithmic scale at once, in the strip as well, and stays where it is', () => {
+    const growth = chartData(barsAt(weekdays('2026-01-01', '2026-12-23'), (i) => ({ close: 1.02 ** i })));
+    engine.setData(growth, { from: 50, to: 150 });
+    hover(300);
+    nextFrame();
+    const label = overlay().texts().at(-1);
+    const middleOf = (canvas: ReturnType<typeof plot>) => {
+      const { steps } = canvas.drawn.findLast(({ kind }) => kind === 'stroke')!;
+      const [first, middle, last] = [0, 0.5, 1].map((part) => steps[Math.round(part * (steps.length - 1))][2]);
+      return (first - middle) / (first - last);
+    };
+    const stripCanvas = () => contextOf(strip.children[0]);
+    const before = [plot().repaints, stripCanvas().repaints];
+    expect([middleOf(plot()), middleOf(stripCanvas())].every((part) => part < 0.3)).toBe(true);
+
+    engine.setLog(true);
+    expect([plot().repaints, stripCanvas().repaints]).toEqual(before.map((count) => count + 1));
+    // Halfway in time is halfway up, because the growth is steady.
+    expect(middleOf(plot())).toBeCloseTo(0.5, 1);
+    expect(middleOf(stripCanvas())).toBeCloseTo(0.5, 1);
+    expect(view()).toEqual({ from: 50, to: 150 });
+    expect(overlay().texts().at(-1)).toBe(label);
+
+    engine.setLog(true);
+    expect(plot().repaints).toBe(before[0] + 1);
+    engine.setLog(false);
+    expect(middleOf(plot())).toBeLessThan(0.3);
+  });
+
   it('draws nothing while it is hidden', () => {
     resizeTo(0, 0);
     show(year);

@@ -159,6 +159,22 @@ test.describe('when Yahoo has a bad day', () => {
     await expect(alert(page)).toHaveCount(0);
   });
 
+  test('a price below zero has no logarithm, but still a place', async ({ stocka }) => {
+    // On April 20, 2020, sellers of oil had to pay 37.63 dollars per barrel.
+    const oil = Array.from({ length: 200 }, (_, i) => (i > 97 && i < 103 ? -37.63 : 20 + i / 10));
+    await stocka.rewriteHistory('AAPL', oil);
+    await stocka.open('/?symbol=AAPL');
+    await expect(stocka.value('Low')).toHaveText('-37.63');
+    await stocka.button('Log scale').click();
+    // The other days fill the chart, and those are at its bottom.
+    const heights = () => stocka.lineAt('#2370cd', 0.02, 0.475, 0.92);
+    await expect.poll(async () => (await heights())[0] - (await heights())[2]).toBeGreaterThan(200);
+    const [first, below] = await heights();
+    expect(below).toBeGreaterThan(first);
+    await stocka.button('Zoom in').click();
+    expect(await stocka.isDrawn()).toBe(true);
+  });
+
   test('a stock whose price stands still does not freeze the page', async ({ stocka }) => {
     await stocka.rewriteHistory('AAPL', new Array<number>(300).fill(12.34));
     await stocka.open('/?symbol=AAPL');

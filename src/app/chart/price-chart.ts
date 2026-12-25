@@ -169,6 +169,16 @@ interface Reading {
         [attr.aria-valuenow]="(cursor() ?? barCount() - 1) + 1"
         [attr.aria-valuetext]="spoken()"
       ></div>
+      <button
+        type="button"
+        class="chart-scale"
+        aria-label="Log scale"
+        title="Logarithmic scale: the same height is always the same change in percent"
+        [attr.aria-pressed]="isLog()"
+        (click)="toggleLog()"
+      >
+        Log
+      </button>
       @if (error(); as error) {
         <div class="chart-message" role="alert">
           @if (error.code === 'not_found') {
@@ -211,6 +221,7 @@ export class PriceChart {
   protected readonly indicators = INDICATORS;
   protected readonly chosen = signal<ReadonlySet<Indicator>>(new Set());
   protected readonly style = signal<ChartStyle>('line');
+  protected readonly isLog = signal(false);
   protected readonly view = signal(NO_VIEW);
   protected readonly cursor = signal<number | null>(null);
   protected readonly barCount = computed(() => this.chart()?.data.bars.close.length ?? 0);
@@ -297,6 +308,11 @@ export class PriceChart {
   protected setStyle(style: ChartStyle): void {
     this.style.set(style);
     this.#engine?.setStyle(style);
+  }
+
+  protected toggleLog(): void {
+    this.isLog.update((isLog) => !isLog);
+    this.#engine?.setLog(this.isLog());
   }
 
   protected toggle(indicator: Indicator): void {

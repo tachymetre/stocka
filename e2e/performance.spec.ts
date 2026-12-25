@@ -153,11 +153,13 @@ test('a stock from memory is in the chart with the next frame', async ({ page, s
 for (const [name, path] of [
   ['46 years', '/?symbol=AAPL&range=max'],
   ['the whole history of four stocks', '/?symbol=AAPL&compare=MSFT+SPY+GOOG&range=max'],
+  ['four stocks on a log scale', '/?symbol=AAPL&compare=MSFT+SPY+GOOG&range=max'],
   ['46 years with all indicators', '/?symbol=AAPL&range=max'],
 ] as const) test(`zooming through ${name} never blocks the page`, async ({ page, stocka }) => {
   await stocka.open(path);
   await stocka.expectQuote('Apple Inc.', '273.55');
   if (name.includes('indicators')) await stocka.showIndicators();
+  if (name.includes('log scale')) await stocka.button('Log scale').click();
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => {
     const blocked: number[] = [];
