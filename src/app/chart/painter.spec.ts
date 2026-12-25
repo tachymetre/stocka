@@ -25,6 +25,7 @@ function sceneOf(data: ChartData, input: Partial<SceneInput> = {}): Scene {
     data,
     view: { from: 0, to: data.time.length },
     style: 'line',
+    isLog: false,
     theme: COLORS,
     ratio: 1,
     width: WIDTH,
@@ -153,6 +154,65 @@ describe('indicators', () => {
       expect(steps[0][2]).toBeGreaterThan(scene.strengthTop);
       expect(steps[0][2]).toBeLessThan(scene.strengthBottom);
     }
+  });
+});
+
+describe('the logarithmic scale', () => {
+  // Doubles every 50 days: from 1 to more than 1,000.
+  const steady = chartData(barsAt(weekdays('2025-01-01', '2026-12-23'), (i) => ({ close: 2 ** (i / 50) })));
+  /** How far a line is from being straight, in pixels. */
+  const bend = (steps: readonly (readonly [string, ...number[]])[]) => {
+    const [, x1, y1] = steps[0];
+    const [, x2, y2] = steps.at(-1)!;
+    return Math.max(...steps.map(([, x, y]) => Math.abs(y - y1 - ((x - x1) / (x2 - x1)) * (y2 - y1))));
+  };
+
+  it('draws steady growth as a straight line, and its averages in parallel', () => {
+    const chart = withIndicators(steady, new Set(['ma50']));
+    const line = (isLog: boolean, color: string) =>
+      draw(chart, { isLog }).context.drawn.find((drawn) => drawn.kind === 'stroke' && drawn.color === color)!.steps;
+    expect(bend(line(false, COLORS.accent))).toBeGreaterThan(100);
+    const [price, average] = [line(true, COLORS.accent), line(true, 'line 1')];
+    expect(bend(price)).toBeLessThan(0.001);
+    expect(bend(average)).toBeLessThan(0.001);
+    expect(average[0][2] - price[49][2]).toBeCloseTo(average.at(-1)![2] - price.at(-1)![2]);
+  });
+
+  it('labels the axis in steps that grow, and draws a line for each', () => {
+    const { context, scene } = draw(steady, { isLog: true });
+    const labels = context.drawn.filter(({ kind, x, text }) => kind === 'text' && x > WIDTH - AXIS && /^\d+$/.test(text));
+    expect(labels.map(({ text }) => text)).toEqual(['1', '4', '20', '100', '400']);
+    for (const { text, y } of labels) {
+      expect(y).toBeCloseTo(yOf(scene, Number(text)));
+      const lines = context.drawn.filter(({ kind, color }) => kind === 'rect' && color === COLORS.grid);
+      expect(lines.map((line) => line.y)).toContain(Math.round(y));
+    }
+  });
+
+  it('works with candles', () => {
+    const { context, scene } = draw(steady, { isLog: true, style: 'candles', view: { from: 100, to: 120 } });
+    const steps = context.find('fill', COLORS.up)!.steps;
+    const tops = steps.map(([, , y]) => y);
+    expect(Math.max(...tops)).toBe(Math.round(yOf(scene, steady.bars.close[100])));
+    expect(Math.min(...tops)).toBe(Math.round(yOf(scene, steady.bars.close[119])));
+  });
+
+  it('shows losses as large as the gains that would make up for them', () => {
+    const compared = [comparedLine('DOWN', steady.bars.close.map((price) => 1 / price))];
+    // One becomes eight times as much, and the other an eighth.
+    const view = { from: 0, to: 151 };
+    const { context } = draw(chartData(steady.bars, { compared }), { isLog: true, view });
+    const [down, up] = context.drawn.filter(({ kind }) => kind === 'stroke').map(({ steps }) => steps);
+    expect(down.at(-1)![2] - down[0][2]).toBeCloseTo(up[0][2] - up.at(-1)![2]);
+    const labels = context.texts().filter((text) => text.endsWith('%'));
+    expect(labels).toEqual(['-90%', '-80%', '-60%', '0%', '200%', '500%']);
+  });
+
+  it('reads the price under the pointer', () => {
+    const scene = sceneOf(steady, { isLog: true });
+    const context = new FakeContext({ width: scene.width, height: scene.height });
+    drawCursor(context as unknown as CanvasRenderingContext2D, scene, { index: 3, y: yOf(scene, 32) });
+    expect(context.texts()).toContain('32.00');
   });
 });
 
@@ -329,16 +389,39 @@ describe('drawCursor', () => {
 });
 
 describe('drawHistory', () => {
-  it('fits everything into the strip', () => {
+  const strip = (data: ChartData, isLog: boolean) => {
     const context = new FakeContext({ width: 600, height: 40 });
     drawHistory(context as unknown as CanvasRenderingContext2D, {
-      data: decades,
+      data,
+      isLog,
       theme: COLORS,
       ratio: 1,
       width: 600,
       height: 40,
     });
-    const line = context.find('stroke', COLORS.accent)!.steps;
+    return context.find('stroke', COLORS.accent)!.steps;
+  };
+
+  it('has the scale of the chart above it', () => {
+    const growing = chartData(barsAt(weekdays('2020-01-01', '2026-12-23'), (i) => ({ close: 1.01 ** i })));
+    const middle = (isLog: boolean) => {
+      const line = strip(growing, isLog);
+      return line[Math.floor(line.length / 2)][2];
+    };
+    expect(middle(false)).toBeGreaterThan(36);
+    expect(middle(true)).toBeCloseTo(20, 0);
+  });
+
+  it('puts prices without a logarithm at the bottom', () => {
+    const oil = barsAt(weekdays('2020-01-01', '2020-06-30'), (i) => ({ close: i === 70 ? -37.63 : 20 + i }));
+    const heights = strip(chartData(oil), true).map(([, , y]) => y);
+    expect(heights.every(Number.isFinite)).toBe(true);
+    expect(heights[70]).toBeCloseTo(37);
+    expect(heights[0]).toBeCloseTo(37);
+  });
+
+  it('fits everything into the strip', () => {
+    const line = strip(decades, false);
     expect(line.length).toBeLessThanOrEqual(2 * 600 + 2);
     for (const [, x, y] of line) {
       expect(x).toBeGreaterThanOrEqual(0);

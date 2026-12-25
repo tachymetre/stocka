@@ -22,7 +22,7 @@ beforeEach(() => {
   });
   const navigator = new Navigator(host, onChange, new AbortController().signal);
   navigator.resize(WIDTH, 40, 1);
-  navigator.draw(data, COLORS, 1);
+  navigator.draw(data, false, COLORS, 1);
   navigator.show(START);
   view = START;
 });

@@ -2,7 +2,7 @@ import { formatBarTime, formatCompact, formatPrice } from '../shared/format';
 import { bucketSize, decimate } from './decimate';
 import { STRENGTH_NAME } from './indicators';
 import { formatAxisPercent, spreadOut } from './labels';
-import { niceFloor, priceTicks } from './price-axis';
+import { logTicks, niceFloor, priceTicks } from './price-axis';
 import { valueAt, valueOf, xOf, yOf } from './scene';
 import type { PlotLine, Scene } from './scene';
 import type { TimeAxis } from './time-axis';
@@ -98,15 +98,17 @@ function tagsOf(scene: Scene): Tag[] {
 }
 
 function drawGrid(context: Context, scene: Scene, axis: TimeAxis, tags: readonly Tag[]): void {
-  const { theme, ratio, plotWidth, priceBottom, volumeBottom, strengthBottom, low, high, height } = scene;
+  const { theme, ratio, plotWidth, priceBottom, volumeBottom, strengthBottom, height } = scene;
+  const { isLog, low, high, floor } = scene;
   const line = Math.max(1, Math.floor(ratio));
   const labelX = plotWidth + LABEL_GAP * ratio;
 
-  const { values, decimals } = priceTicks(low, high, priceBottom / (PRICE_TICK_GAP * ratio));
+  const room = priceBottom / (PRICE_TICK_GAP * ratio);
+  const prices = isLog ? logTicks(low, high, room, floor) : priceTicks(low, high, room);
   const times = axis.ticks(scene.view, scene.barWidth, TIME_TICK_GAP * ratio);
 
   context.fillStyle = theme.grid;
-  for (const value of values) {
+  for (const { value } of prices) {
     context.fillRect(0, Math.round(yOf(scene, value)), plotWidth, line);
   }
   for (const { index } of times) {
@@ -116,7 +118,7 @@ function drawGrid(context: Context, scene: Scene, axis: TimeAxis, tags: readonly
 
   context.fillStyle = theme.muted;
   context.textAlign = 'left';
-  for (const value of values) {
+  for (const { value, decimals } of prices) {
     const y = yOf(scene, value);
     // No half labels at the top edge or behind a tag.
     const isCovered = tags.some((tag) => Math.abs(y - tag.y) < TAG_HEIGHT * 0.8 * ratio);
@@ -139,9 +141,8 @@ function formatValue({ inPercent }: Scene, value: number, decimals: number): str
 }
 
 function drawLine(context: Context, scene: Scene, { close, color, factor, shift }: PlotLine): void {
-  const { theme, priceBottom, high, low } = scene;
-  const pixelsPerValue = priceBottom / (high - low);
-  const line = trace(scene, close, (high - shift) * pixelsPerValue, factor * pixelsPerValue);
+  const { theme, priceBottom } = scene;
+  const line = trace(scene, close, (price) => yOf(scene, price * factor + shift));
   if (!line) return;
 
   if (color === 0 && !scene.inPercent) {
@@ -158,8 +159,7 @@ function drawLine(context: Context, scene: Scene, { close, color, factor, shift 
 function trace(
   { view, barWidth }: Scene,
   values: Float64Array,
-  zeroAt: number,
-  pixelsPerValue: number,
+  toY: (value: number) => number,
 ): { path: Path2D; left: number; right: number } | null {
   // One bar more on both sides, so that the line runs off the edges.
   let from = Math.max(0, Math.floor(view.from) - 1);
@@ -170,12 +170,11 @@ function trace(
   if (visible.length < to - from) visible = new Int32Array(to - from);
   const count = decimate(values, from, to, bucketSize(barWidth, 1), visible);
 
-  // Written out instead of calling xOf and yOf: this is the hot loop.
   const start = (0.5 - view.from) * barWidth;
   const path = new Path2D();
   for (let k = 0; k < count; k++) {
     const i = visible[k];
-    path.lineTo(start + i * barWidth, zeroAt - values[i] * pixelsPerValue);
+    path.lineTo(start + i * barWidth, toY(values[i]));
   }
   return {
     path,
@@ -192,10 +191,10 @@ function strokeLine(context: Context, { theme, ratio }: Scene, path: Path2D, col
 }
 
 function drawStrength(context: Context, scene: Scene): void {
-  const { strengthTop, strengthBottom, data } = scene;
-  if (!data.strength) return;
+  const { strength } = scene.data;
+  if (!strength) return;
   for (const level of STRENGTH_LEVELS) drawDashes(context, scene, yOfStrength(scene, level));
-  const line = trace(scene, data.strength, strengthBottom, (strengthBottom - strengthTop) / 100);
+  const line = trace(scene, strength, (value) => yOfStrength(scene, value));
   if (line) strokeLine(context, scene, line.path, 0);
 }
 
@@ -413,9 +412,9 @@ function drawTimeTag(context: Context, scene: Scene, x: number, label: string): 
 /** The whole history in a narrow strip. */
 export function drawHistory(
   context: Context,
-  scene: Pick<Scene, 'data' | 'theme' | 'ratio' | 'width' | 'height'>,
+  scene: Pick<Scene, 'data' | 'isLog' | 'theme' | 'ratio' | 'width' | 'height'>,
 ): void {
-  const { data, theme, ratio, width, height } = scene;
+  const { data, isLog, theme, ratio, width, height } = scene;
   const close = data.bars.close;
   context.fillStyle = theme.surface;
   context.fillRect(0, 0, width, height);
@@ -427,16 +426,20 @@ export function drawHistory(
   let low = Infinity;
   let high = -Infinity;
   for (let k = 0; k < count; k++) {
-    low = Math.min(low, close[visible[k]]);
-    high = Math.max(high, close[visible[k]]);
+    const price = close[visible[k]];
+    if (price < low && (price > 0 || !isLog)) low = price;
+    if (price > high) high = price;
   }
+  const toHeight = (price: number) => (isLog ? Math.log(Math.max(price, low)) : price);
   const margin = 3 * ratio;
-  const pixelsPerUnit = high > low ? (height - 2 * margin) / (high - low) : 0;
+  const bottom = toHeight(low);
+  const pixelsPerUnit = high > low ? (height - 2 * margin) / (toHeight(high) - bottom) : 0;
 
   const line = new Path2D();
   for (let k = 0; k < count; k++) {
     const i = visible[k];
-    line.lineTo((i + 0.5) * barWidth, height - margin - (close[i] - low) * pixelsPerUnit);
+    const y = height - margin - (toHeight(close[i]) - bottom) * pixelsPerUnit;
+    line.lineTo((i + 0.5) * barWidth, y);
   }
   const area = new Path2D(line);
   area.lineTo((visible[count - 1] + 0.5) * barWidth, height);

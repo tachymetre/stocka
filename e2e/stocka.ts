@@ -1,5 +1,7 @@
 import { test as base, expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import type { ChartResponse } from '../shared/api';
+import { createBars, encodeBars } from '../shared/bars';
 
 export { expect };
 
@@ -44,6 +46,20 @@ export class Stocka {
       await route.continue().catch(() => {});
     });
     return release;
+  }
+
+  /** Gives a stock other closing prices, one for each day until December 23. */
+  async rewriteHistory(symbol: string, closes: readonly number[]): Promise<void> {
+    const bars = createBars(closes.length);
+    closes.forEach((close, i) => {
+      bars.time[i] = Date.UTC(2026, 11, 24 - closes.length + i) / 1000;
+      bars.open[i] = bars.high[i] = bars.low[i] = bars.close[i] = close;
+    });
+    await this.page.route(`**/api/chart/${symbol}?*`, async (route) => {
+      const response = await route.fetch();
+      const { quote } = (await response.json()) as ChartResponse;
+      await route.fulfill({ response, json: { quote, bars: encodeBars(bars, 86_400, 1e6) } });
+    });
   }
 
   async lookUp(text: string): Promise<void> {
@@ -113,6 +129,26 @@ export class Stocka {
       }
       return false;
     }, color);
+  }
+
+  /**
+   * How far below the top of the chart a line is, in pixels. The places are fractions of the width.
+   */
+  async lineAt(color: string, ...places: number[]): Promise<number[]> {
+    return this.chart.locator('canvas').first().evaluate((element, [wanted, places]) => {
+      const canvas = element as HTMLCanvasElement;
+      const surface = new OffscreenCanvas(canvas.width, canvas.height);
+      const copy = surface.getContext('2d', { willReadFrequently: true })!;
+      copy.drawImage(canvas, 0, 0);
+      const rgb = [1, 3, 5].map((at) => Number.parseInt(wanted.slice(at, at + 2), 16));
+      return places.map((place) => {
+        const { data } = copy.getImageData(Math.round(canvas.width * place), 0, 1, canvas.height);
+        // A thin line has soft edges, so this looks for the pixel that is closest to its colour.
+        const distance = (y: number) => rgb.reduce((sum, value, i) => sum + Math.abs(data[4 * y + i] - value), 0);
+        const rows = Array.from({ length: canvas.height }, (_, y) => y);
+        return rows.reduce((best, y) => (distance(y) < distance(best) ? y : best), 0);
+      });
+    }, [color, places] as const);
   }
 
   /** Changes whenever the picture does. */

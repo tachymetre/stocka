@@ -13,7 +13,7 @@ function lookupTimes(page: Page): Promise<number[]> {
   return page.evaluate(() => performance.getEntriesByName('lookup').map(({ duration }) => duration));
 }
 
-test('the start page is two requests and less than 65 kB', async ({ page, stocka }) => {
+test('the start page is two requests and less than 68 kB', async ({ page, stocka }) => {
   await stocka.open();
   const files = await page.evaluate(() =>
     (performance.getEntries() as PerformanceResourceTiming[])
@@ -21,7 +21,7 @@ test('the start page is two requests and less than 65 kB', async ({ page, stocka
       .map(({ name, transferSize }) => ({ name: new URL(name).pathname, transferSize })),
   );
   expect(files.map(({ name }) => name)).toEqual(['/', expect.stringMatching(/^\/main-\w+\.js$/)]);
-  expect(files.reduce((sum, { transferSize }) => sum + transferSize, 0)).toBeLessThan(65_000);
+  expect(files.reduce((sum, { transferSize }) => sum + transferSize, 0)).toBeLessThan(68_000);
 });
 
 test('prices are on their way before the application has loaded', async ({ page, stocka }) => {
@@ -153,11 +153,13 @@ test('a stock from memory is in the chart with the next frame', async ({ page, s
 for (const [name, path] of [
   ['46 years', '/?symbol=AAPL&range=max'],
   ['the whole history of four stocks', '/?symbol=AAPL&compare=MSFT+SPY+GOOG&range=max'],
+  ['four stocks on a log scale', '/?symbol=AAPL&compare=MSFT+SPY+GOOG&range=max'],
   ['46 years with all indicators', '/?symbol=AAPL&range=max'],
 ] as const) test(`zooming through ${name} never blocks the page`, async ({ page, stocka }) => {
   await stocka.open(path);
   await stocka.expectQuote('Apple Inc.', '273.55');
   if (name.includes('indicators')) await stocka.showIndicators();
+  if (name.includes('log scale')) await stocka.button('Log scale').click();
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => {
     const blocked: number[] = [];
