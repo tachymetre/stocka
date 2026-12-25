@@ -169,12 +169,7 @@ test.describe('links and history', () => {
 test.describe('before the application has loaded', () => {
   test('Enter already works', async ({ page, stocka }) => {
     // The script arrives late, as on a slow connection.
-    let release = () => {};
-    const released = new Promise<void>((resolve) => (release = resolve));
-    await page.route('**/main-*.js', async (route) => {
-      await released;
-      await route.continue().catch(() => {});
-    });
+    const release = await stocka.hold('**/main-*.js');
     await page.goto('/', { waitUntil: 'commit' });
     await stocka.field.fill('msft');
     await stocka.field.press('Enter');
@@ -184,12 +179,7 @@ test.describe('before the application has loaded', () => {
   });
 
   test('what was typed stays in the box', async ({ page, stocka }) => {
-    let release = () => {};
-    const released = new Promise<void>((resolve) => (release = resolve));
-    await page.route('**/main-*.js', async (route) => {
-      await released;
-      await route.continue();
-    });
+    const release = await stocka.hold('**/main-*.js');
     await page.goto('/', { waitUntil: 'commit' });
     await stocka.field.fill('micro');
     release();

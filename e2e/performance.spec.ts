@@ -25,12 +25,7 @@ test('the start page is two requests and less than 62 kB', async ({ page, stocka
 });
 
 test('prices are on their way before the application has loaded', async ({ page, stocka }) => {
-  let release = () => {};
-  const released = new Promise<void>((resolve) => (release = resolve));
-  await page.route('**/main-*.js', async (route) => {
-    await released;
-    await route.continue();
-  });
+  const release = await stocka.hold('**/main-*.js');
   // Every state of the quote, to see whether there was an empty one in between.
   await page.addInitScript(() => {
     const states: (string | null)[] = [];

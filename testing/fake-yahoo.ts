@@ -85,7 +85,6 @@ const INSTRUMENTS: readonly Instrument[] = [
   { ...NEW_YORK, symbol: '^GSPC', name: 'S&P 500', type: 'INDEX', since: '1970-01-02', from: 93, to: 6_901.45, volume: 4e9, details: null },
   { ...NEW_YORK, symbol: 'VFIAX', name: 'Vanguard 500 Index Admiral', type: 'MUTUALFUND', since: '2000-11-13', from: 124.9, to: 636.2, volume: 0, intraday: false, missing: 'today', details: APPLE_DETAILS },
   { ...NEW_YORK, symbol: 'NODETAIL', name: 'No Details Inc.', since: '2015-06-01', from: 12, to: 41.7, volume: 1e6, details: APPLE_DETAILS },
-  { ...NEW_YORK, symbol: 'SLOW', name: 'Slow Motion Ltd.', since: '2010-01-04', from: 30, to: 55.5, volume: 1e6, details: APPLE_DETAILS },
   { symbol: 'BTC-USD', name: 'Bitcoin USD', type: 'CRYPTOCURRENCY', currency: 'USD', zone: 'UTC', zoneName: 'UTC', offset: 0, summerTime: false, opens: 0, closes: DAY, weekends: true, since: '2014-09-17', from: 457.33, to: 88_012.4, volume: 3e10, priceHint: 2, intraday: true, missing: 'yesterday', details: null },
   { symbol: 'EURUSD=X', name: 'EUR/USD', type: 'CURRENCY', currency: 'USD', zone: 'Europe/London', zoneName: 'GMT', offset: 0, summerTime: true, opens: 0, closes: DAY, weekends: false, since: '2003-12-01', from: 1.1965, to: 1.1782, volume: 0, priceHint: 4, intraday: true, details: null },
   { symbol: '7203.T', name: 'Toyota Motor Corporation', type: 'EQUITY', currency: 'JPY', zone: 'Asia/Tokyo', zoneName: 'JST', offset: 9 * 3600, summerTime: false, opens: 9 * 3600, closes: 15.5 * 3600, weekends: false, since: '1999-05-06', from: 710, to: 3_321, volume: 2e7, priceHint: 2, intraday: true, missing: 'yesterday', details: APPLE_DETAILS },
@@ -416,8 +415,7 @@ export function createFakeYahoo(): FakeYahoo {
         json(response, 200, withoutRows({ symbol, longName: name, regularMarketPrice: to, dataGranularity: '1d' }));
         return;
       }
-      const body = chart(instrument, url.searchParams);
-      setTimeout(() => json(response, 200, body), symbol === 'SLOW' ? 1_200 : 0);
+      json(response, 200, chart(instrument, url.searchParams));
     } else if (resource === 'quoteSummary') {
       const authorized =
         request.headers.cookie?.includes('A3=fake-session') &&

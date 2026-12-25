@@ -31,6 +31,18 @@ export class Stocka {
     await this.page.waitForFunction(() => performance.getEntriesByName('interactive').length > 0);
   }
 
+  /** Keeps answers from the server back until the returned function is called. */
+  async hold(url: string): Promise<() => void> {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await this.page.route(url, async (route) => {
+      await released;
+      // The page that asked may be gone by now.
+      await route.continue().catch(() => {});
+    });
+    return release;
+  }
+
   async lookUp(text: string): Promise<void> {
     await this.field.fill(text);
     await this.field.press('Enter');
