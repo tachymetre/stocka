@@ -211,4 +211,5 @@ export const COLORS = {
   volume: 'volume',
   lines: ['accent', 'line 1', 'line 2', 'line 3', 'line 4'].map((color) => ({ color, text: `on ${color}` })),
   fontFamily: 'sans-serif',
+  textScale: 1,
 };

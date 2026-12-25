@@ -29,9 +29,10 @@ function rowsOf(page: { nativeElement: HTMLElement }): string[][] {
   return rows.map((row) => [...row.children].map(textOf));
 }
 
-function heights(page: { nativeElement: HTMLElement }): number {
+function heights(page: { nativeElement: HTMLElement }, rowHeight = 32): number {
   const spacers = [...page.nativeElement.querySelectorAll<HTMLElement>('.spacer')];
-  return spacers.reduce((sum, { style }) => sum + parseFloat(style.height), 32 * rowsOf(page).length);
+  const rows = rowHeight * rowsOf(page).length;
+  return spacers.reduce((sum, { style }) => sum + parseFloat(style.height), rows);
 }
 
 function scrollTo(page: ReturnType<typeof render>, top: number): HTMLElement {
@@ -73,6 +74,18 @@ describe('HistoryTable', () => {
     expect(rowsOf(page).length).toBeLessThan(30);
     expect(heights(page)).toBe(COUNT * 32);
     expect(find(page, 'table').getAttribute('aria-rowcount')).toBe(String(COUNT + 1));
+  });
+
+  it('has higher rows for larger text', () => {
+    document.documentElement.style.fontSize = '24px';
+    const page = render(HistoryTable, { excerpt: excerpt(history, { from: 0, to: COUNT }) });
+    expect(find(page, '.history').style.getPropertyValue('--row')).toBe('48px');
+    expect(heights(page, 48)).toBe(COUNT * 48);
+    scrollTo(page, 5_000 * 48);
+    const rows = [...page.nativeElement.querySelectorAll('tbody tr:not(.spacer)')] as HTMLElement[];
+    // The first visible one is number 5,001, and the header is a row as well.
+    expect(rows.map((row) => row.ariaRowIndex)).toContain('5002');
+    expect(heights(page, 48)).toBe(COUNT * 48);
   });
 
   it('creates others when it is scrolled', () => {
