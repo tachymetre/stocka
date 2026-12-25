@@ -246,12 +246,6 @@ test.describe('all kinds of instruments', () => {
     await context.close();
   });
 
-  test('an open market is announced as open', async ({ page }) => {
-    await page.clock.setFixedTime(new Date('2026-12-23T18:00:00Z'));
-    await page.goto('/?symbol=AAPL');
-    await expect(page.getByText(/^Market open · Dec 23, 2026/)).toBeVisible();
-  });
-
   test('a new listing shows the few days it has', async ({ stocka }) => {
     await stocka.open('/?symbol=NEWCO&range=5y');
     await stocka.expectQuote('Newly Listed Co.', '24.80');

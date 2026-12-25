@@ -56,6 +56,7 @@ export class QuoteStore {
 
   readonly #lookup = signal<Lookup | null>(null);
   readonly #quote = signal<Quote | null>(null);
+  readonly #askedQuote = signal<Quote | null>(null);
   readonly #chart = signal<ShownChart | null>(null);
   readonly #details = signal<Details>(LOADING);
   readonly #error = signal<MarketError | null>(null);
@@ -70,6 +71,8 @@ export class QuoteStore {
   /** What was asked for. The rest may still belong to the lookup before. */
   readonly lookup = this.#lookup.asReadonly();
   readonly quote = this.#quote.asReadonly();
+  /** The same as it was when someone asked for it. It does not follow the market. */
+  readonly askedQuote = this.#askedQuote.asReadonly();
   readonly chart = computed(() => {
     const chart = this.#chart();
     if (!chart || this.comparison.symbols().length === 0) return chart;
@@ -236,10 +239,16 @@ export class QuoteStore {
       return;
     }
 
+    const present = () => {
+      const isShown = this.#present(lookup, startedAt);
+      if (isShown) this.#askedQuote.set(this.#quote());
+      return isShown;
+    };
+
     // Not needed for the first picture, but it should not have to wait for it either.
     const details = this.#api.details(symbol);
     details.catch(() => {});
-    let isShown = this.#present(lookup, startedAt);
+    let isShown = present();
     if (isShown) void this.#showDetails(symbol, details);
 
     const dataset = datasetFor(frame);
@@ -259,13 +268,13 @@ export class QuoteStore {
       this.#chartError.set(wanted.reason);
     }
     const wasShown = isShown;
-    isShown = this.#present(lookup, startedAt);
+    isShown = present();
     if (isShown && !wasShown) void this.#showDetails(symbol, details);
 
     if (isDaily(frame) && !this.#api.peekChart(symbol, 'max') && !this.#chartError()) {
       // The rest of the history, for zooming out. The chart is fine without it.
       await this.#api.chart(symbol, 'max').catch(() => {});
-      if (this.#lookup() === lookup) this.#present(lookup, startedAt);
+      if (this.#lookup() === lookup) present();
     }
   }
 
@@ -343,6 +352,7 @@ export class QuoteStore {
 
   #clear(): void {
     this.#quote.set(null);
+    this.#askedQuote.set(null);
     this.#chart.set(null);
     this.#awaited = null;
     this.#details.set(LOADING);

@@ -1,19 +1,32 @@
 import { Component, afterRenderEffect, computed, inject, untracked } from '@angular/core';
 import { relativeChange } from './chart/summary';
+import { LivePrices } from './data/live-prices';
 import { WatchlistStore } from './data/watchlist-store';
+import { LiveButton } from './live-button';
 import { LookupLink } from './search/lookup-link';
+import { Flash } from './shared/flash';
 import { formatChange, formatPrice } from './shared/format';
 
 /** The rest of a line without prices, or while they are on their way. */
-const NO_PRICES = { currency: '', change: 0, changeText: '', trend: '', path: '' };
+const NO_PRICES = {
+  overview: null,
+  currency: '',
+  change: 0,
+  changeText: '',
+  trend: '',
+  path: '',
+};
 
 /** Someone's own stocks, with their prices and a tiny chart of the past year. */
 @Component({
   selector: 'app-watchlist',
-  imports: [LookupLink],
+  imports: [Flash, LiveButton, LookupLink],
   template: `
     <div class="section-head">
       <h2 id="watchlist-title">Watchlist</h2>
+      @if (live.isOpen()) {
+        <app-live-button />
+      }
       @if (canTryAgain()) {
         <button type="button" (click)="store.load()">Try again</button>
       }
@@ -32,6 +45,7 @@ const NO_PRICES = { currency: '', change: 0, changeText: '', trend: '', path: ''
                 <strong>{{ row.symbol }}</strong>
                 &ngsp;
                 <span class="name muted">{{ row.name }}</span>
+                &ngsp;
                 @if (row.path) {
                   <svg
                     class="trend"
@@ -44,7 +58,9 @@ const NO_PRICES = { currency: '', change: 0, changeText: '', trend: '', path: ''
                   </svg>
                 }
                 <span class="price">
-                  {{ row.price }} <span class="muted">{{ row.currency }}</span>
+                  <span [appFlash]="row.overview">{{ row.price }}</span>
+                  &ngsp;
+                  <span class="muted">{{ row.currency }}</span>
                 </span>
                 <span class="change" [class.up]="row.change > 0" [class.down]="row.change < 0">
                   {{ row.changeText }}
@@ -69,6 +85,7 @@ const NO_PRICES = { currency: '', change: 0, changeText: '', trend: '', path: ''
 })
 export class Watchlist {
   protected readonly store = inject(WatchlistStore);
+  protected readonly live = inject(LivePrices);
 
   protected readonly rows = computed(() =>
     this.store.stocks().map(({ symbol, name }) => {
@@ -81,6 +98,7 @@ export class Watchlist {
       return {
         symbol,
         name,
+        overview,
         price: formatPrice(price, decimals),
         currency,
         change: change ?? 0,

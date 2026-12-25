@@ -71,6 +71,22 @@ describe('Watchlist', () => {
     );
   });
 
+  it('shows that it follows the market while one of the exchanges is open', async () => {
+    const now = Date.now() / 1000;
+    const liveButton = () => page.nativeElement.querySelector('app-live-button button');
+    server.overview(sampleOverview({ symbol: 'SPY', session: { start: now - 60, end: now + 60 } }));
+    page = render(Watchlist);
+    expect(liveButton()).toBeNull();
+    await update();
+    TestBed.tick();
+    expect(textOf(liveButton())).toBe('Live');
+    vi.spyOn(Date, 'now').mockReturnValue((now + 61) * 1000);
+    page.destroy();
+    TestBed.resetTestingModule();
+    await open();
+    expect(liveButton()).toBeNull();
+  });
+
   it('has a place for every price before the first one arrives', () => {
     page = render(Watchlist);
     expect(symbols()).toEqual(EXAMPLES.map(({ symbol }) => symbol));

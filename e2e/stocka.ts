@@ -1,9 +1,16 @@
 import { test as base, expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import type { ChartResponse } from '../shared/api';
-import { createBars, encodeBars } from '../shared/bars';
+import type { ChartResponse, Overview } from '../shared/api';
+import { createBars, decodeBars, encodeBars } from '../shared/bars';
 
 export { expect };
+
+declare global {
+  interface Window {
+    /** Only there after `setClock`. */
+    skip(milliseconds: number): void;
+  }
+}
 
 /** The page as the people who use it know it. */
 export class Stocka {
@@ -20,6 +27,9 @@ export class Stocka {
   /** The button that puts a stock on the watchlist, and the lines of that list. */
   readonly watch: Locator;
   readonly watched: Locator;
+  /** The button that shows that prices follow the market. */
+  readonly live: Locator;
+  readonly #trades = new Map<string, { price: number; count: number }>();
 
   constructor(page: Page) {
     this.page = page;
@@ -33,6 +43,7 @@ export class Stocka {
     this.history = page.getByRole('region', { name: 'Price history' });
     this.watch = page.getByRole('button', { name: 'Watch', exact: true });
     this.watched = page.getByRole('list', { name: 'Watchlist' }).getByRole('listitem');
+    this.live = page.getByRole('button', { name: 'Live', exact: true });
   }
 
   /** Opens a page and waits until the application has taken over. */
@@ -64,6 +75,90 @@ export class Stocka {
       const response = await route.fetch();
       const { quote } = (await response.json()) as ChartResponse;
       await route.fulfill({ response, json: { quote, bars: encodeBars(bars, 86_400, 1e6) } });
+    });
+  }
+
+  /**
+   * Lets the page live at another time. Pauses of a second and more only end when `skip` says so,
+   * and everything else goes on as usual. Playwright has a clock, too, but that also stops what the
+   * page measures its speed with.
+   */
+  async setClock(time: Date): Promise<void> {
+    await this.page.addInitScript((start) => {
+      const { setTimeout, clearTimeout, Date: RealDate } = window;
+      const offset = start - RealDate.now();
+      let skipped = 0;
+      const now = () => RealDate.now() + offset + skipped;
+      window.Date = class extends RealDate {
+        constructor(...args: [number]) {
+          super(...(args.length > 0 ? args : ([now()] as [number])));
+        }
+        static override now = now;
+      } as DateConstructor;
+
+      const pauses = new Map<number, { readonly end: number; readonly callback: () => void }>();
+      let lastId = 1e9;
+      window.setTimeout = ((callback: () => void, delay = 0) => {
+        if (delay < 1_000) return setTimeout(callback, delay);
+        pauses.set(++lastId, { end: now() + delay, callback });
+        return lastId;
+      }) as typeof window.setTimeout;
+      window.clearTimeout = (id) => void (pauses.delete(id as number) || clearTimeout(id));
+      window.skip = (milliseconds) => {
+        const target = now() + milliseconds;
+        for (;;) {
+          const due = [...pauses].filter(([, { end }]) => end <= target);
+          const [next] = due.sort(([, a], [, b]) => a.end - b.end);
+          if (!next) break;
+          const [id, { end, callback }] = next;
+          pauses.delete(id);
+          skipped += Math.max(0, end - now());
+          callback();
+        }
+        skipped += Math.max(0, target - now());
+      };
+    }, time.getTime());
+  }
+
+  /** Lets some time go by, with everything that happens in the meantime. */
+  async skip(seconds: number): Promise<void> {
+    await this.page.evaluate((milliseconds) => window.skip(milliseconds), seconds * 1_000);
+  }
+
+  /** From now on, these are the latest prices. */
+  async trade(prices: Readonly<Record<string, number>>): Promise<void> {
+    const isFirst = this.#trades.size === 0;
+    for (const [symbol, price] of Object.entries(prices)) {
+      this.#trades.set(symbol, { price, count: (this.#trades.get(symbol)?.count ?? 0) + 1 });
+    }
+    if (!isFirst) return;
+    await this.page.route('**/api/chart/**', async (route) => {
+      // Without it, the server would only say that nothing has changed.
+      const headers = { ...route.request().headers(), 'if-none-match': '' };
+      const response = await route.fetch({ headers });
+      const answer = (await response.json()) as ChartResponse;
+      const trade = this.#trades.get(answer.quote.symbol);
+      if (!trade) return route.fulfill({ response });
+      const quote = { ...answer.quote, price: trade.price, time: answer.quote.time + trade.count };
+      const bars = decodeBars(answer.bars);
+      const last = bars.close.length - 1;
+      bars.close[last] = trade.price;
+      bars.high[last] = Math.max(bars.high[last], trade.price);
+      bars.low[last] = Math.min(bars.low[last], trade.price);
+      const { step, scale } = answer.bars;
+      return route.fulfill({
+        json: { ...answer, quote, bars: encodeBars(bars, step, scale) },
+        headers: { ...response.headers(), etag: `"${quote.symbol} ${trade.count}"` },
+      });
+    });
+    await this.page.route('**/api/overview?*', async (route) => {
+      const response = await route.fetch();
+      const lines = (await response.text()).trim().split('\n').map((line) => {
+        const overview = JSON.parse(line) as Overview;
+        const price = this.#trades.get(overview.symbol)?.price ?? overview.price;
+        return `${JSON.stringify({ ...overview, price })}\n`;
+      });
+      await route.fulfill({ response, body: lines.join('') });
     });
   }
 

@@ -1,4 +1,5 @@
 import { Component, computed, effect, input, signal } from '@angular/core';
+import { firstBarAt } from '../../../shared/bars';
 import { STRENGTH_NAME } from '../chart/indicators';
 import type { Excerpt } from '../chart/price-chart';
 import { changeAt } from '../chart/summary';
@@ -78,7 +79,6 @@ export class HistoryTable {
   readonly excerpt = input.required<Excerpt | null>();
 
   protected readonly data = computed(() => this.excerpt()?.chart.data);
-  readonly #lookup = computed(() => this.excerpt()?.chart.lookup);
   protected readonly rowHeight = Math.round(ROW_HEIGHT * textScale());
   protected readonly scrolledTo = signal(0);
 
@@ -131,10 +131,20 @@ export class HistoryTable {
   #scroller: Element | null = null;
 
   constructor() {
-    // Another stock or time frame starts at the top again.
+    let before: Excerpt | null = null;
     effect(() => {
-      this.#lookup();
-      if (this.#scroller) this.#scroller.scrollTop = 0;
+      const excerpt = this.excerpt();
+      const scroller = this.#scroller;
+      if (!scroller) {
+        // Nobody has moved it yet.
+      } else if (excerpt?.chart.lookup !== before?.chart.lookup) {
+        // Another stock or time frame starts at the top again.
+        scroller.scrollTop = 0;
+      } else if (excerpt && before && excerpt.chart !== before.chart && scroller.scrollTop > 0) {
+        // Whoever has scrolled down keeps the same rows in sight when new ones appear at the top.
+        scroller.scrollTop += countNewer(excerpt, before) * this.rowHeight;
+      }
+      before = excerpt;
     });
   }
 
@@ -167,4 +177,11 @@ export class HistoryTable {
     const stocks = [chart.lookup.symbol, ...symbols].join('_');
     download(`${stocks}_history_${days.join('_')}.csv`, toCsv(rows));
   }
+}
+
+/** How many bars in the table are newer than any of those that were in it before. */
+function countNewer(now: Excerpt, before: Excerpt): number {
+  const endOf = ({ chart, view }: Excerpt) => visibleBars(view, chart.data.bars.time.length).end;
+  const newest = before.chart.data.bars.time[endOf(before) - 1];
+  return Math.max(0, endOf(now) - 1 - firstBarAt(now.chart.data.bars.time, newest));
 }

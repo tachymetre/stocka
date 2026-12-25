@@ -56,11 +56,12 @@ export class App {
 
   /** Tells screen readers that the page changed although it never loaded again. */
   protected readonly announcement = computed(() => {
-    const quote = this.store.quote();
+    // Nobody wants to hear every price that comes by itself.
+    const quote = this.store.askedQuote();
     if (!quote || this.store.isLoading()) return '';
-    const others = describeOthers(this.store.chart()?.data.compared ?? []);
-    return `${quote.name}, ${formatPrice(quote.price, quote.decimals)} ${quote.currency}${others}`;
+    return `${quote.name}, ${formatPrice(quote.price, quote.decimals)} ${quote.currency}${this.#others()}`;
   });
+  readonly #others = computed(() => describeOthers(this.store.chart()?.data.compared ?? []));
 
   protected goHome(event: MouseEvent): void {
     // On the start page, this link loads everything again.
