@@ -110,7 +110,7 @@ export class HistoryTable {
     return Array.from({ length: this.#lastRow() - this.firstRow() }, (_, i) => {
       const number = this.firstRow() + i + 1;
       const index = newest - number + 1;
-      const change = changeAt(bars, index);
+      const change = changeAt(data, index);
       return {
         number,
         time: formatBarTime(bars.time[index], intraday),

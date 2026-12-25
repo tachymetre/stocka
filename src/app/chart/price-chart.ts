@@ -47,6 +47,7 @@ const NO_DATA: ChartData = {
   intraday: false,
   decimals: 2,
   reference: null,
+  previousClose: null,
 };
 
 interface Reading {
@@ -169,7 +170,7 @@ export class PriceChart {
     const price = (value: number) => formatPrice(value, decimals);
 
     if (cursor !== null && cursor < bars.close.length) {
-      const change = changeAt(bars, cursor);
+      const change = changeAt(data, cursor);
       return [
         {
           label: intraday ? 'Time' : 'Date',
