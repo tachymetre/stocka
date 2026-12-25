@@ -87,6 +87,8 @@ test.describe('when Yahoo has a bad day', () => {
     ['EHTML', 'Yahoo sent a response that is not JSON.'],
     ['ESHAPE', 'Yahoo sent a chart in an unexpected format.'],
     ['EHANG', 'Yahoo took too long to answer.'],
+    ['ESTALL', 'Yahoo took too long to answer.'],
+    ['ECUT', 'Yahoo could not be reached.'],
   ]) {
     test(`${symbol}: ${message}`, async ({ page, stocka }) => {
       await stocka.open();

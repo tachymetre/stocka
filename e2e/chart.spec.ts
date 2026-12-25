@@ -273,6 +273,33 @@ test.describe('the picture', () => {
     expect(await stocka.isDrawn()).toBe(true);
   });
 
+  test.describe('on two screens', () => {
+    // A real window instead of a simulated one, because only that can be moved.
+    // A plain `undefined` would mean the value of the project.
+    test.use({ viewport: null, deviceScaleFactor: ({}, use) => use(undefined) });
+
+    test('gets sharp as soon as the window is moved to the better one', async ({ page, stocka }) => {
+      const browser = await page.context().newCDPSession(page);
+      const { windowId } = await browser.send('Browser.getWindowForTarget');
+      const moveTo = (left: number) =>
+        // So large that the chart keeps its size, and nothing but the pixels changes.
+        browser.send('Browser.setWindowBounds', { windowId, bounds: { left, top: 0, width: 2800, height: 2100 } });
+      await moveTo(100);
+      await expect.poll(() => stocka.chart.evaluate((element) => element.clientHeight)).toBe(460);
+
+      for (const [left, ratio] of [[3100, 2], [100, 1]]) {
+        await moveTo(left);
+        await expect.poll(() => page.evaluate(() => devicePixelRatio)).toBe(ratio);
+        for (const area of [stocka.chart, stocka.strip]) {
+          const { drawn, needed } = await area.locator('canvas').first().evaluate(size);
+          expect(needed).toBe(1088 * ratio);
+          expect(drawn).toBe(needed);
+          expect(await stocka.isDrawn(area)).toBe(true);
+        }
+      }
+    });
+  });
+
   test('follows the system into dark mode', async ({ page, stocka }) => {
     expect(await stocka.hasColor('#ffffff')).toBe(true);
     await page.emulateMedia({ colorScheme: 'dark' });

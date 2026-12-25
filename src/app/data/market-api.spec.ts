@@ -14,9 +14,10 @@ beforeEach(() => {
   api = TestBed.inject(MarketApi);
 });
 
+/** Only the clock on the wall moves on, as after a computer has slept. */
 function pass(seconds: number): void {
-  const now = performance.now();
-  vi.spyOn(performance, 'now').mockReturnValue(now + seconds * 1000);
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now + seconds * 1000);
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<MarketError> {
@@ -101,9 +102,26 @@ describe('MarketApi', () => {
     expect((await api.chart('AAPL', '1y')).quote.symbol).toBe('AAPL');
   });
 
+  /** Half an answer, and then this happens. */
+  const breakOff = (error: Error) => () => {
+    const start = new TextEncoder().encode('{"quote":');
+    let isStarted = false;
+    return new Response(
+      new ReadableStream({
+        pull(controller) {
+          if (isStarted) controller.error(error);
+          else controller.enqueue(start);
+          isStarted = true;
+        },
+      }),
+    );
+  };
+
   it.each<[string, () => Response | Promise<Response>, string]>([
     ['the network is down', () => Promise.reject(new TypeError('Failed to fetch')), 'offline'],
     ['nothing arrives', () => Promise.reject(new DOMException('', 'TimeoutError')), 'timeout'],
+    ['the connection breaks halfway', breakOff(new TypeError('network error')), 'offline'],
+    ['the rest never arrives', breakOff(new DOMException('', 'TimeoutError')), 'timeout'],
     ['a proxy answers in HTML', () => new Response('<h1>Bad gateway</h1>', { status: 502 }), 'upstream'],
     ['a page comes back as success', () => new Response('<!doctype html>'), 'upstream'],
     ['the answer has another shape', () => Response.json({ quote: {} }), 'upstream'],

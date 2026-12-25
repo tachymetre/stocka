@@ -101,6 +101,11 @@ export class FakeServer {
     this.answer(`/api/search?q=${encodeURIComponent(text)}`, matches);
   }
 
+  /** Gives the same answer at a second address. */
+  alias(url: string, original: string): void {
+    this.#answers.set(url, () => this.#answers.get(original)!());
+  }
+
   answer(url: string, body: unknown): void {
     this.#answers.set(url, () => Response.json(body));
   }

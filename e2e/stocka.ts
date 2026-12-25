@@ -57,8 +57,8 @@ export class Stocka {
   }
 
   /** Whether the chart has a line or candles on it, and is not just empty. */
-  async isDrawn(): Promise<boolean> {
-    const colors = await this.chart.locator('canvas').first().evaluate((element) => {
+  async isDrawn(area = this.chart): Promise<boolean> {
+    const colors = await area.locator('canvas').first().evaluate((element) => {
       const canvas = element as HTMLCanvasElement;
       const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')!;
       copy.drawImage(canvas, 0, 0);

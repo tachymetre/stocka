@@ -94,6 +94,7 @@ export class ChartEngine implements GestureTarget {
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => this.#restyle(), {
       signal,
     });
+    this.#watchRatio();
 
     this.#sizes = new ResizeObserver((entries) => {
       for (const { target, contentRect } of entries) {
@@ -287,8 +288,6 @@ export class ChartEngine implements GestureTarget {
 
   #drawPlot(): void {
     this.#plotIsStale = false;
-    // Moving a window to another screen changes the ratio without telling anyone.
-    if (devicePixelRatio !== this.#ratio) this.#resize();
     const { width, height } = this.#plot.canvas;
     if (!this.#data || !this.#axis || width <= this.#axisWidth || height === 0) return;
 
@@ -338,6 +337,22 @@ export class ChartEngine implements GestureTarget {
       this.#plot.measureText(formatCompact(volume)).width,
     );
     this.#axisWidth = Math.ceil(widest + LABEL_PADDING * this.#ratio);
+  }
+
+  /**
+   * On another screen, or when someone zooms the page, a chart of the same size can
+   * need another number of pixels. The query only matches the current ratio.
+   */
+  #watchRatio(): void {
+    matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+      'change',
+      () => {
+        this.#watchRatio();
+        this.#resize();
+        this.#drawAll();
+      },
+      { once: true, signal: this.#listeners.signal },
+    );
   }
 
   #restyle(): void {

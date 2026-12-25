@@ -32,7 +32,8 @@ async function handle(
     return;
   }
 
-  const url = new URL(request.url ?? '/', 'http://localhost');
+  const url = URL.parse(request.url ?? '/', 'http://localhost');
+  if (!url) throw new ApiError('bad_request', 'That is not a valid address.');
   if (url.pathname.startsWith('/api/')) {
     const startedAt = performance.now();
     const [resource, answer] = await query(url, market);

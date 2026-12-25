@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { SYMBOL_PATTERN, normalizeSymbol } from './api.ts';
 
 describe('symbols', () => {
-  it.each(['AAPL', 'BRK-B', '^GSPC', 'EURUSD=X', '7203.T', 'M&M.NS', 'BTC-USD'])('accepts %s', (symbol) => {
+  it.each([
+    'AAPL',
+    'BRK-B',
+    '^GSPC',
+    'EURUSD=X',
+    '7203.T',
+    'M&M.NS',
+    'BTC-USD',
+    'NIFTY_FIN_SERVICE.NS',
+  ])('accepts %s', (symbol) => {
     expect(SYMBOL_PATTERN.test(symbol)).toBe(true);
     expect(normalizeSymbol(symbol)).toBe(symbol);
   });

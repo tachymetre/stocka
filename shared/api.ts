@@ -69,8 +69,8 @@ export interface ErrorResponse {
   readonly error: { readonly code: ErrorCode; readonly message: string };
 }
 
-/** Tickers as Yahoo writes them: AAPL, BRK-B, ^GSPC, EURUSD=X, 7203.T, M&M.NS. */
-export const SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^=&-]{0,19}$/;
+/** Tickers as Yahoo writes them: AAPL, BRK-B, ^GSPC, EURUSD=X, 7203.T, M&M.NS, NIFTY_FIN_SERVICE.NS. */
+export const SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.^=&_-]{0,19}$/;
 
 /** Brokers write Berkshire's B shares as `BRK.B` or `BRK/B`; Yahoo wants `BRK-B`. */
 export function normalizeSymbol(input: string): string {

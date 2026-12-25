@@ -14,8 +14,12 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: 'retain-on-failure',
-    // For machines that already have a browser and should not download another one.
-    launchOptions: { executablePath: process.env['CHROMIUM_PATH'] },
+    launchOptions: {
+      // For machines that already have a browser and should not download another one.
+      executablePath: process.env['CHROMIUM_PATH'],
+      // Two screens next to each other. The second one has twice as many pixels.
+      args: ['--screen-info={0,0 3000x2200}{3000,0 3000x2200 devicePixelRatio=2}'],
+    },
   },
   webServer: {
     command: 'npm run build && node testing/offline-server.ts',

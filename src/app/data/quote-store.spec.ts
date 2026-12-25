@@ -29,9 +29,10 @@ function firstDate(): string {
   return new Date(store.chart()!.data.time[0] * 1000).toISOString().slice(0, 10);
 }
 
+/** Only the clock on the wall moves on, as after a computer has slept. */
 function pass(seconds: number): void {
-  const now = performance.now();
-  vi.spyOn(performance, 'now').mockReturnValue(now + seconds * 1000);
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now + seconds * 1000);
 }
 
 describe('QuoteStore', () => {
@@ -50,6 +51,21 @@ describe('QuoteStore', () => {
       expect(data.intraday).toBe(false);
       expect(view.to).toBe(data.time.length);
       expect(new Date(data.time[view.from] * 1000).toISOString()).toMatch(/^2025-12-23/);
+    });
+
+    it('also shows everything when the stock goes by a new symbol', async () => {
+      const meta = sampleQuote({ symbol: 'META', name: 'Meta Platforms, Inc.' });
+      server.stock(meta);
+      for (const range of ['1y', 'max'] as const) server.alias(chartUrl('FB', range), chartUrl('META', range));
+      server.alias('/api/details/FB', '/api/details/META');
+      const release = server.hold('/api/details/FB');
+      store.lookUp('FB');
+      await settle();
+      expect(store.quote()).toEqual(meta);
+      expect(store.details()).toEqual({ state: 'loading' });
+      release();
+      await settle();
+      expect(store.details()).toEqual({ state: 'ready', value: sampleDetails() });
     });
 
     it('does nothing for an empty text', () => {

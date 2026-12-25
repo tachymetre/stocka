@@ -1,11 +1,12 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, get as httpGet } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChartResponse, ErrorResponse, QuoteDetails, SearchMatch } from '../shared/api.ts';
+import { decodeBars } from '../shared/bars.ts';
 import { createFakeYahoo } from '../testing/fake-yahoo.ts';
 import type { FakeYahoo } from '../testing/fake-yahoo.ts';
 import { createApp } from './app.ts';
@@ -105,6 +106,8 @@ describe('GET /api/chart/:symbol', () => {
     ['HTML instead of JSON', '/api/chart/EHTML', 502, 'upstream'],
     ['JSON in an unknown shape', '/api/chart/ESHAPE', 502, 'upstream'],
     ['a Yahoo server that hangs', '/api/chart/EHANG', 504, 'timeout'],
+    ['an answer that stops halfway', '/api/chart/ESTALL', 504, 'timeout'],
+    ['an answer that is cut off', '/api/chart/ECUT', 502, 'upstream'],
     ['an unknown endpoint', '/api/nope', 404, 'not_found'],
     ['extra path segments', '/api/chart/AAPL/more', 404, 'not_found'],
   ])('reports %s', async (_, path, status, code) => {
@@ -114,6 +117,23 @@ describe('GET /api/chart/:symbol', () => {
     const { error } = (await response.json()) as ErrorResponse;
     expect(error.code).toBe(code);
     expect(error.message).not.toBe('');
+  });
+
+  it('does not mistake a broken connection for a broken answer', async () => {
+    const messageFor = async (symbol: string) =>
+      (await json<ErrorResponse>(`/api/chart/${symbol}`)).error.message;
+    expect(await messageFor('ESTALL')).toBe('Yahoo took too long to answer.');
+    expect(await messageFor('ECUT')).toBe('Yahoo could not be reached.');
+    expect(await messageFor('EHTML')).toBe('Yahoo sent a response that is not JSON.');
+  });
+
+  it('puts the latest price of an open market into the bar that is still running', async () => {
+    const { quote, bars } = await json<ChartResponse>('/api/chart/BTC-USD?range=5d');
+    const { time, close, volume } = decodeBars(bars);
+    const last = time.length - 1;
+    expect(time[last] - time[last - 1]).toBe(300);
+    expect(close[last]).toBe(quote.price);
+    expect(volume[last]).toBeGreaterThan(0);
   });
 
   it('recovers as soon as Yahoo does', async () => {
@@ -258,6 +278,19 @@ describe('the built site', () => {
     'answers 404 for %s',
     async (path) => expect((await get(path)).status).toBe(404),
   );
+
+  it.each(['//', '//[', 'http://'])('refuses the address %s, which no browser would send', async (path) => {
+    const log = vi.spyOn(console, 'error');
+    const { port } = app.address() as AddressInfo;
+    const status = await new Promise((resolve, reject) => {
+      httpGet({ port, host: '127.0.0.1', path }, (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      }).on('error', reject);
+    });
+    expect(status).toBe(400);
+    expect(log).not.toHaveBeenCalled();
+  });
 
   it('answers HEAD without a body and refuses other methods', async () => {
     const head = await fetch(`${base}/`, { method: 'HEAD' });

@@ -221,6 +221,11 @@ function chart(instrument: Instrument, query: URLSearchParams): unknown {
               },
         ]);
       }
+      // While the market is open, the latest price comes as an extra row at an odd time.
+      if (end === FAKE_NOW && end < at(day, instrument.closes)) {
+        const { date, close } = day;
+        rows.push([end - 17, { date, open: close, high: close, low: close, close, volume: 0 }]);
+      }
       // A stray after-hours bar.
       if (instrument.closes < DAY) rows.push([at(day, instrument.closes) + 1800, day]);
       periods.push([{ start, end: at(day, instrument.closes), gmtoffset: utcOffset(instrument, day.date), timezone: instrument.zoneName }]);
@@ -337,6 +342,8 @@ export function createFakeYahoo(): FakeYahoo {
     else if (symbol === 'ESHAPE') json(response, 200, { chart: { result: [{}], error: null } });
     else if (symbol === 'E429') json(response, 429, 'Too Many Requests', { 'retry-after': '1' });
     else if (symbol === 'EHANG') return true;
+    else if (symbol === 'ESTALL') response.writeHead(200).write('{"chart":{"result":[');
+    else if (symbol === 'ECUT') response.writeHead(200).write('{"chart":', () => response.destroy());
     else if (symbol.startsWith('FLAKY') && !failedOnce.has(symbol)) {
       failedOnce.add(symbol);
       json(response, 503, { error: 'unavailable' });
