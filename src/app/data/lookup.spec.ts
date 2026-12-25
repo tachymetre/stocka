@@ -1,5 +1,5 @@
 import { TIME_FRAMES } from '../chart/time-frame';
-import { lookupUrl, readLookup } from './lookup';
+import { lookupUrl, readCompared, readLookup } from './lookup';
 
 describe('lookups in the address bar', () => {
   it.each([
@@ -20,6 +20,23 @@ describe('lookups in the address bar', () => {
   it('leaves the default time frame out', () => {
     expect(lookupUrl({ symbol: 'AAPL', frame: '1y' })).toBe('/?symbol=AAPL');
     expect(lookupUrl({ symbol: 'AAPL', frame: '1d' })).toBe('/?symbol=AAPL&range=1d');
+  });
+
+  it.each([
+    ['?symbol=AAPL&compare=MSFT+GOOG', ['MSFT', 'GOOG']],
+    ['?compare=msft%20brk.b', ['MSFT', 'BRK-B']],
+    // Typed by hand.
+    ['?compare=MSFT,GOOG,+SPY,', ['MSFT', 'GOOG', 'SPY']],
+    ['?symbol=AAPL&compare=', []],
+    ['?symbol=AAPL', []],
+  ])('reads the other stocks in %s', (query, expected) => {
+    expect(readCompared(query)).toEqual(expected);
+  });
+
+  it('writes the other stocks so that people can read them', () => {
+    const url = lookupUrl({ symbol: 'AAPL', frame: '5y' }, ['MSFT', '^GSPC']);
+    expect(url).toBe('/?symbol=AAPL&compare=MSFT+%5EGSPC&range=5y');
+    expect(readCompared(new URL(url, 'http://localhost').search)).toEqual(['MSFT', '^GSPC']);
   });
 
   it.each(['^GSPC', 'EURUSD=X', 'M&M.NS', '7203.T'])('survives a round trip with %s', (symbol) => {

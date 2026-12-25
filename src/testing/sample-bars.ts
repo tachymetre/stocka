@@ -1,4 +1,4 @@
-import type { ChartData } from '../app/chart/chart-data';
+import type { ChartData, ComparedLine } from '../app/chart/chart-data';
 import { createBars } from '../../shared/bars';
 import type { Bars } from '../../shared/bars';
 
@@ -55,12 +55,30 @@ export function tradingMinutes(days: readonly string[], everyMinutes: number): n
 
 export function chartData(bars: Bars, options: Partial<ChartData> = {}): ChartData {
   return {
+    symbol: 'AAPL',
     bars,
     time: bars.time,
     intraday: false,
     decimals: 2,
     reference: null,
     previousClose: null,
+    compared: [],
+    ...options,
+  };
+}
+
+/** Another stock in the chart, with one price per bar. */
+export function comparedLine(
+  symbol: string,
+  close: readonly number[] | Float64Array | null,
+  options: Partial<ComparedLine> = {},
+): ComparedLine {
+  return {
+    symbol,
+    color: 1,
+    close: close && Float64Array.from(close),
+    reference: null,
+    problem: null,
     ...options,
   };
 }

@@ -51,6 +51,7 @@ describe('App', () => {
       '/?symbol=SPY',
       '/?symbol=%5EGSPC',
       '/?symbol=BTC-USD',
+      '/?symbol=AAPL&compare=MSFT+GOOG',
     ]);
     expect(document.title).toBe('Stocka');
   });
@@ -163,5 +164,29 @@ describe('App', () => {
     find(page, 'button', 'Show one year').click();
     await update();
     expect(readList(page)['Range']).toBe('Dec 23, 2025 – Dec 23, 2026');
+  });
+
+  it('compares two stocks from the typed symbol to the line in the chart', async () => {
+    await lookUp('aapl');
+    const compare = find<HTMLInputElement>(page, '#compare');
+    compare.value = 'msft';
+    compare.form!.requestSubmit();
+    await update();
+    expect(textOf(find(page, 'h1'))).toBe('Apple Inc.');
+    expect(Object.keys(readList(page)).slice(0, 3)).toEqual(['Range', 'AAPL', 'MSFT']);
+    expect(textOf(find(page, '[role=status]'))).toBe('Apple Inc., 273.50 USD, compared with MSFT');
+
+    // Someone who works with the keyboard goes on where new stocks are added.
+    find(page, 'button', 'Remove MSFT').click();
+    await update();
+    expect(document.activeElement).toBe(compare);
+    expect(readList(page)).toHaveProperty('High');
+    expect(textOf(find(page, '[role=status]'))).toBe('Apple Inc., 273.50 USD');
+  });
+
+  it('tells everyone when there are no prices for another stock', async () => {
+    await open('/?symbol=AAPL&compare=NOPE');
+    expect(readList(page)).toMatchObject({ NOPE: 'no prices' });
+    expect(textOf(find(page, '[role=status]'))).toBe('Apple Inc., 273.50 USD, compared with NOPE (no prices)');
   });
 });

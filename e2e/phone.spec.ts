@@ -52,8 +52,16 @@ for (const width of [320, 360, 412]) {
   });
 }
 
+test('four stocks with long names fit on a narrow screen', async ({ page, stocka }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await stocka.open('/?symbol=BTC-USD&compare=EURUSD%3DX+7203.T+VFIAX&range=max');
+  await stocka.expectQuote('Bitcoin USD', '88,012.40');
+  await expect(stocka.value('VFIAX')).toContainText('%');
+  expect(await overflow(page)).toBe(0);
+});
+
 test('buttons are large enough for a finger', async ({ page, stocka }) => {
-  await stocka.open('/?symbol=AAPL');
+  await stocka.open('/?symbol=AAPL&compare=MSFT+GOOG');
   await stocka.expectQuote('Apple Inc.', '273.55');
   for (const button of await page.getByRole('button').all()) {
     const { width, height } = (await button.boundingBox())!;

@@ -2,8 +2,22 @@ import type { Bars } from '../../../shared/bars';
 
 export type ChartStyle = 'line' | 'candles';
 
+/** Another stock in the same chart. */
+export interface ComparedLine {
+  readonly symbol: string;
+  /** Position in the list of line colours. A stock keeps it while others come and go. */
+  readonly color: number;
+  /** Its price at every bar of the main stock, `NaN` before the first. Null while there is none. */
+  readonly close: Float64Array | null;
+  /** Like `ChartData.reference`. */
+  readonly reference: number | null;
+  /** Why there are no prices. */
+  readonly problem: string | null;
+}
+
 /** One history, ready to draw. A new object means new data. */
 export interface ChartData {
+  readonly symbol: string;
   readonly bars: Bars;
   /**
    * Time of every slot along the axis. There are more slots than bars while a
@@ -20,4 +34,6 @@ export interface ChartData {
    * before may be another: Yahoo leaves out days for a while, and currencies have other closes.
    */
   readonly previousClose: number | null;
+  /** With any of these, the chart shows percentages instead of prices. */
+  readonly compared: readonly ComparedLine[];
 }

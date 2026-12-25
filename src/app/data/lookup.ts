@@ -14,8 +14,15 @@ export function readLookup(query: string): Lookup | null {
   return symbol ? { symbol, frame: parseTimeFrame(parameters.get('range')) } : null;
 }
 
-export function lookupUrl({ symbol, frame }: Lookup): string {
+/** The other stocks in the chart. Spaces separate them, and those look like `+` in an address. */
+export function readCompared(query: string): string[] {
+  const symbols = new URLSearchParams(query).get('compare') ?? '';
+  return symbols.split(/[\s,]+/).map(normalizeSymbol).filter(Boolean);
+}
+
+export function lookupUrl({ symbol, frame }: Lookup, compared: readonly string[] = []): string {
   const parameters = new URLSearchParams({ symbol });
+  if (compared.length > 0) parameters.set('compare', compared.join(' '));
   if (frame !== DEFAULT_TIME_FRAME) parameters.set('range', frame);
   return `/?${parameters}`;
 }

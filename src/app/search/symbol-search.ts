@@ -1,6 +1,7 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, booleanAttribute, computed, inject, input, signal } from '@angular/core';
 import { normalizeSymbol } from '../../../shared/api';
 import type { SearchMatch } from '../../../shared/api';
+import { MAX_COMPARED } from '../data/comparison';
 import { MarketApi } from '../data/market-api';
 import { QuoteStore } from '../data/quote-store';
 
@@ -14,20 +15,28 @@ const MAX_MATCHES = 8;
  *
  * It is a plain form around a combobox, so it already works before this code
  * has loaded: the browser then opens `/?symbol=…` by itself.
+ *
+ * With `compare`, it adds stocks to the chart instead of opening them.
  */
 @Component({
   selector: 'app-symbol-search',
   template: `
-    <form role="search" action="/" method="get" (submit)="submit($event, field)">
-      <label class="sr-only" for="symbol">Ticker symbol or company name</label>
+    <form
+      [attr.role]="compare() ? null : 'search'"
+      action="/"
+      method="get"
+      (submit)="submit($event, field)"
+    >
+      <label class="sr-only" [attr.for]="id()">{{ label() }}</label>
       <input
         #field
-        id="symbol"
-        name="symbol"
+        [id]="id()"
+        [name]="id()"
         type="text"
-        placeholder="Ticker symbol, e.g. AAPL"
+        [placeholder]="hint()"
         maxlength="40"
-        autofocus
+        [autofocus]="!compare()"
+        [readOnly]="isFull()"
         autocomplete="off"
         autocorrect="off"
         autocapitalize="characters"
@@ -35,25 +44,27 @@ const MAX_MATCHES = 8;
         enterkeyhint="search"
         role="combobox"
         aria-autocomplete="list"
-        aria-controls="matches"
-        [value]="store.lookup()?.symbol ?? ''"
+        [attr.aria-controls]="id() + '-matches'"
+        [value]="compare() ? '' : (store.lookup()?.symbol ?? '')"
         [attr.aria-expanded]="isOpen()"
-        [attr.aria-activedescendant]="active() < 0 ? null : 'match-' + active()"
+        [attr.aria-activedescendant]="active() < 0 ? null : id() + '-match-' + active()"
         (input)="type(field.value)"
         (keydown)="press($event)"
         (blur)="isDismissed.set(true)"
       />
-      <button type="submit">Look up</button>
+      @if (!compare()) {
+        <button type="submit">Look up</button>
+      }
       @if (isOpen()) {
-        <ul id="matches" role="listbox" aria-label="Matching symbols">
+        <ul [id]="id() + '-matches'" role="listbox" aria-label="Matching symbols">
           @for (match of matches(); track match.symbol; let i = $index) {
             <li
               role="option"
-              [id]="'match-' + i"
+              [id]="id() + '-match-' + i"
               [attr.aria-selected]="i === active()"
               (pointerdown)="$event.preventDefault()"
-              (pointerenter)="store.prefetchSymbol(match.symbol)"
-              (click)="lookUp(match.symbol, field)"
+              (pointerenter)="prefetch(match.symbol)"
+              (click)="choose(match.symbol, field)"
             >
               <strong>{{ match.symbol }}</strong>
               <span>{{ match.name }}</span>
@@ -68,6 +79,17 @@ const MAX_MATCHES = 8;
 export class SymbolSearch {
   readonly #api = inject(MarketApi);
   protected readonly store = inject(QuoteStore);
+  readonly compare = input(false, { transform: booleanAttribute });
+
+  protected readonly id = computed(() => (this.compare() ? 'compare' : 'symbol'));
+  protected readonly label = computed(() =>
+    this.compare() ? 'Compare with' : 'Ticker symbol or company name',
+  );
+  protected readonly isFull = computed(() => this.compare() && this.store.comparison.isFull());
+  protected readonly hint = computed(() => {
+    if (!this.compare()) return 'Ticker symbol, e.g. AAPL';
+    return this.isFull() ? `No more than ${MAX_COMPARED + 1} stocks` : 'Compare with…';
+  });
 
   readonly #text = signal('');
   readonly #found = signal<readonly SearchMatch[]>([]);
@@ -111,7 +133,7 @@ export class SymbolSearch {
       // One position more than there are matches: the text itself.
       const index = ((this.active() + 1 + step + count + 1) % (count + 1)) - 1;
       this.active.set(index);
-      if (index >= 0) this.store.prefetchSymbol(this.matches()[index].symbol);
+      if (index >= 0) this.prefetch(this.matches()[index].symbol);
     } else {
       return;
     }
@@ -121,17 +143,28 @@ export class SymbolSearch {
   protected submit(event: Event, field: HTMLInputElement): void {
     event.preventDefault();
     const match = this.isOpen() ? this.matches()[this.active()] : undefined;
-    this.lookUp(match?.symbol ?? field.value, field);
+    this.choose(match?.symbol ?? field.value, field);
   }
 
-  protected lookUp(text: string, field: HTMLInputElement): void {
+  protected prefetch(symbol: string): void {
+    if (this.compare()) this.store.prefetchCompared(symbol);
+    else this.store.prefetchSymbol(symbol);
+  }
+
+  protected choose(text: string, field: HTMLInputElement): void {
     const symbol = normalizeSymbol(text);
     if (!symbol) return;
     clearTimeout(this.#timer);
     this.isDismissed.set(true);
     this.active.set(-1);
-    this.store.lookUp(symbol);
-    field.value = symbol;
+    if (this.compare()) {
+      this.store.compareWith(symbol);
+      this.#text.set('');
+      field.value = '';
+    } else {
+      this.store.lookUp(symbol);
+      field.value = symbol;
+    }
     // Ready for the next symbol; on a phone the keyboard would cover the chart.
     if (matchMedia('(pointer: coarse)').matches) field.blur();
     else field.select();
@@ -143,6 +176,6 @@ export class SymbolSearch {
     if (!matches || text !== this.#text()) return;
     this.#found.set(matches);
     const exact = matches.find(({ symbol }) => symbol === normalizeSymbol(text));
-    if (exact) this.store.prefetchSymbol(exact.symbol);
+    if (exact) this.prefetch(exact.symbol);
   }
 }

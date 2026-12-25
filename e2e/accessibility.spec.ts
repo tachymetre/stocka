@@ -24,6 +24,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectNoViolations(page);
     });
 
+    test('a comparison', async ({ page, stocka }) => {
+      await stocka.open('/?symbol=AAPL&compare=MSFT+GOOG+NOPE');
+      await stocka.expectQuote('Apple Inc.', '273.55');
+      await expect(stocka.value('MSFT')).toContainText('%');
+      await expect(stocka.value('NOPE')).toHaveText('no prices');
+      await expectNoViolations(page);
+    });
+
     test('suggestions', async ({ page, stocka }) => {
       await stocka.open();
       await stocka.field.fill('inc');
@@ -49,8 +57,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
 }
 
 test('every stop of the Tab key has a name and a visible focus', async ({ page, stocka }) => {
-  await stocka.open('/?symbol=AAPL');
+  await stocka.open('/?symbol=AAPL&compare=MSFT');
   await stocka.expectQuote('Apple Inc.', '273.55');
+  await expect(stocka.button('Remove MSFT')).toBeVisible();
   await stocka.field.focus();
   const stops: string[] = [];
   for (let i = 0; i < 30; i++) {
@@ -59,7 +68,11 @@ test('every stop of the Tab key has a name and a visible focus', async ({ page, 
       const element = document.activeElement;
       if (!element || element === document.body) return null;
       const { outlineStyle, outlineWidth } = getComputedStyle(element);
-      const label = element.getAttribute('aria-label') ?? element.getAttribute('aria-labelledby');
+      const [caption] = element instanceof HTMLInputElement ? element.labels! : [];
+      const label =
+        element.getAttribute('aria-label') ??
+        element.getAttribute('aria-labelledby') ??
+        caption?.textContent;
       return {
         name: label ?? element.textContent?.trim() ?? '',
         isVisible: outlineStyle !== 'none' && Number.parseFloat(outlineWidth) >= 2,
@@ -80,11 +93,13 @@ test('every stop of the Tab key has a name and a visible focus', async ({ page, 
     '5Y',
     'Max',
     'Line',
-    'Candles',
+    // Candles are not available while stocks are compared.
     'Zoom out',
     'Zoom in',
     'Reset',
-    'Price chart of AAPL',
+    'Compare with',
+    'Remove MSFT',
+    'Price chart of AAPL, compared with MSFT',
     'Download CSV',
     'Download CSV',
     'history-title',
@@ -94,7 +109,10 @@ test('every stop of the Tab key has a name and a visible focus', async ({ page, 
 test('a screen reader hears about the new stock', async ({ page, stocka }) => {
   await stocka.open();
   await stocka.lookUp('msft');
-  await expect(page.locator('app-root > [role=status]')).toHaveText('Microsoft Corporation, 486.21 USD');
+  const status = page.locator('app-root > [role=status]');
+  await expect(status).toHaveText('Microsoft Corporation, 486.21 USD');
+  await stocka.compareWith('aapl');
+  await expect(status).toHaveText('Microsoft Corporation, 486.21 USD, compared with AAPL');
 });
 
 test('text can grow to twice its size', async ({ page, stocka }) => {
