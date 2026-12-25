@@ -11,7 +11,7 @@ It is built with [Angular](https://angular.dev/) 22 (zoneless, signals) and a sm
   <img src="docs/stock-light.webp" alt="Apple's price chart over one year with the values of one day above it, zoom buttons, volume bars and a strip with the whole history">
 </picture>
 
-<sub>All screenshots show simulated prices.</sub>
+<sub>Real prices, on the evening of December 24, 2026.</sub>
 
 ## Getting started
 
@@ -69,17 +69,17 @@ Compared with the version before the rewrite, which drew SVG charts with D3 and 
 |                                                     | Before  | After   |
 | --------------------------------------------------- | ------- | ------- |
 | Start page on a slow phone, until it can be read    | 1160 ms | 270 ms  |
-| Download for the start page                         | 125 KB  | 58 KB   |
-| JavaScript and CSS after unpacking                  | 522 KB  | 184 KB  |
+| Download for the start page                         | 125 KB  | 59 KB   |
+| JavaScript and CSS after unpacking                  | 522 KB  | 185 KB  |
 | Show the full history (46 years, 12,000 days)       | 204 ms  | 20 ms   |
 | One step of zooming in the full history             | 52 ms   | 1.8 ms  |
 
 In the running app, a stock that was looked up before takes 2 to 4 ms to draw again, so it is there
 with the next frame. A new one is on screen 25 to 40 ms after pressing Enter, plus the time that
 Yahoo needs to answer. Often nobody notices that time either, because the server already asks Yahoo
-while the symbol is being typed. If Yahoo takes 150 ms, and Enter comes a third of a second after
-the last letter, the chart is there after 14 to 28 ms. Zooming runs at 60 frames per second, no
-matter how many days are visible.
+while the symbol is being typed. With the real Yahoo and a third of a second between the last letter
+and Enter, a new stock was on screen after 31 ms; with 150 ms in between, after 98 ms. Zooming runs
+at 60 frames per second, no matter how many days are visible.
 
 [Lighthouse](https://developer.chrome.com/docs/lighthouse/) gives 100 of 100 points in every
 category, both for the start page and for a stock, on a phone and on a desktop.
@@ -95,6 +95,10 @@ history" is the time from the click until the next frame is painted. For the old
 layout. Lighthouse 13.9 ran with its default settings. The old version had no server of its own and
 was served with gzip; with Brotli, which the new server uses, its download would have been about
 106 KB.
+
+With the real Yahoo, 12 and 8 different stocks were typed, one letter every 130 ms. The times are
+medians, from pressing Enter until the chart was painted. Yahoo itself took 60 to 140 ms for a year
+of prices.
 
 </details>
 
@@ -116,8 +120,9 @@ symbol, the server asks Yahoo for its chart, together with the suggestions. And 
 first stock is built while the start page has nothing to do, so a lookup only has to fill it in.
 
 **The chart is a canvas.** It has no element per bar, draws at most once per frame, and combines the
-days that share a pixel into their high and low. That is why 46 years cost about as much as one.
-Everything around the chart, like the table, only follows when zooming pauses.
+days that share a pixel into their high and low. That is why 46 years cost about as much as one, and
+why the S&P 500 since 1927, almost 25,000 days, is there 21 ms after the click. Everything around
+the chart, like the table, only follows when zooming pauses.
 
 **Few requests, little data.** The server sends whole numbers and only the difference between one day
 and the next. That makes 12,000 days 130 KB instead of 270 KB, both compressed. Everything from six
@@ -159,11 +164,12 @@ e2e/           end-to-end tests
 
 The browser never talks to Yahoo itself, because Yahoo does not allow requests from other websites.
 The server also makes the data easier to use: it removes gaps, duplicates and rounding errors,
-converts times to those of the exchange, and turns every failure into a message that makes sense.
+completes the latest day, which Yahoo leaves unfinished for hours after the closing bell, converts
+times to those of the exchange, and turns every failure into a message that makes sense.
 
 ## Tests
 
-`npm test` runs more than 480 tests in about ten seconds:
+`npm test` runs more than 500 tests in about ten seconds:
 
 - **Unit tests** for all calculations. Some of them do not check examples but rules, with a hundred
   or more random cases each: zooming never leaves the data, decoding returns what was encoded,
