@@ -2,6 +2,8 @@ import { formatCompact, formatPrice } from '../shared/format';
 
 /** As wide as a percentage on the axis can get. */
 export const WIDEST_PERCENT = '-88.88%';
+/** The only label next to the volume is a round number, like 500M. */
+export const WIDEST_VOLUME = '888M';
 
 /** Four digits at most, so that the axis never has to change its width. */
 export function formatAxisPercent(value: number, decimals: number): string {

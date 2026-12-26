@@ -1,10 +1,10 @@
 import { firstBarAt } from '../../../shared/bars';
-import { formatCompact, formatPrice } from '../shared/format';
+import { formatPrice } from '../shared/format';
 import type { ChartData, ChartStyle } from './chart-data';
 import { nextEvent } from './events';
 import { trackGestures } from './gestures';
 import type { GestureTarget, Point } from './gestures';
-import { WIDEST_PERCENT } from './labels';
+import { WIDEST_PERCENT, WIDEST_VOLUME } from './labels';
 import { Navigator } from './navigator';
 import { drawCursor, drawPlot, setFont } from './painter';
 import type { Cursor } from './painter';
@@ -380,11 +380,11 @@ function widestLabels({ symbol, bars, decimals, compared, averages }: ChartData)
     return [WIDEST_PERCENT, symbol, ...compared.map((line) => line.symbol)];
   }
   let price = 0;
-  let volume = 0;
-  for (let i = 0; i < bars.close.length; i++) {
-    if (bars.high[i] > price) price = bars.high[i];
-    if (bars.volume[i] > volume) volume = bars.volume[i];
-  }
+  for (const high of bars.high) if (high > price) price = high;
   const names = averages.map((line) => line.symbol);
-  return [formatPrice(price, decimals), formatCompact(volume), ...names];
+  // Some digits are wider than others, and prices that arrive later can have any of them.
+  const widest = formatPrice(price, decimals).replace(/\d/g, '8');
+  return bars.volume.some((volume) => volume > 0)
+    ? [widest, WIDEST_VOLUME, ...names]
+    : [widest, ...names];
 }

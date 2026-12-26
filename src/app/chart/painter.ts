@@ -223,6 +223,11 @@ function yOfStrength({ strengthTop, strengthBottom }: Scene, value: number): num
   return strengthBottom - (value / 100) * (strengthBottom - strengthTop);
 }
 
+/** Where the group of bars at the left edge begins, when so many of them are drawn as one. */
+function firstGroup({ view, data: { anchor } }: Scene, size: number): number {
+  return anchor + Math.floor((view.from - anchor) / size) * size;
+}
+
 /** Rising bars are hollow and falling ones solid, so that the colour is not the only difference. */
 function drawCandles(context: Context, scene: Scene): void {
   const { theme, ratio, view, barWidth } = scene;
@@ -236,15 +241,16 @@ function drawCandles(context: Context, scene: Scene): void {
   const up = new Path2D();
   const down = new Path2D();
   const end = Math.min(close.length, Math.ceil(view.to));
-  for (let start = Math.floor(view.from / size) * size; start < end; start += size) {
+  for (let start = firstGroup(scene, size); start < end; start += size) {
+    const oldest = Math.max(0, start);
     const stop = Math.min(close.length, start + size);
-    let highest = high[start];
-    let lowest = low[start];
-    for (let i = start + 1; i < stop; i++) {
+    let highest = high[oldest];
+    let lowest = low[oldest];
+    for (let i = oldest + 1; i < stop; i++) {
       if (high[i] > highest) highest = high[i];
       if (low[i] < lowest) lowest = low[i];
     }
-    const first = open[start];
+    const first = open[oldest];
     const last = close[stop - 1];
     const rising = last >= first;
     const path = rising ? up : down;
@@ -285,7 +291,7 @@ function drawVolume(context: Context, scene: Scene): void {
   context.fillStyle = theme.volume;
   context.beginPath();
   const end = Math.min(volume.length, Math.ceil(view.to));
-  for (let start = Math.floor(view.from / size) * size; start < end; start += size) {
+  for (let start = firstGroup(scene, size); start < end; start += size) {
     const stop = Math.min(volume.length, start + size);
     let highest = 0;
     for (let i = start; i < stop; i++) if (volume[i] > highest) highest = volume[i];

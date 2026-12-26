@@ -33,6 +33,11 @@ export interface ChartData {
    */
   readonly time: Float64Array;
   readonly intraday: boolean;
+  /**
+   * Neighbours that are drawn as one are counted from this bar, and not from the first one. So they
+   * stay together when older bars arrive, and in every time frame.
+   */
+  readonly anchor: number;
   readonly currency: string;
   /** Decimals to show for prices. */
   readonly decimals: number;

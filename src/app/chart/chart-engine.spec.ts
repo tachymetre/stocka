@@ -297,6 +297,26 @@ describe('update', () => {
     expect(overlay().texts()[1]).toBe(label[1]);
   });
 
+  it('does not change the width of the plot because of other digits', () => {
+    const priced = (from: string, price: number) =>
+      chartData(barsAt(weekdays(from, '2026-12-23'), (i) => ({ close: i === 0 ? price : 100 })));
+    const width = () => {
+      const [first, second] = plot().drawn.findLast(({ kind }) => kind === 'stroke')!.steps;
+      return second[1] - first[1];
+    };
+    const count = recent.time.length;
+    engine.setData(priced('2025-12-23', 111.11), { from: 0, to: count });
+    const before = width();
+    engine.update(priced('2006-12-22', 388.88));
+    expect(width()).toBeCloseTo(before);
+  });
+
+  it('has room for the volume next to a price with a single digit', () => {
+    show(chartData(barsAt(weekdays('2026-06-01', '2026-12-23'), () => ({ close: 7, volume: 6e8 })), { decimals: 0 }));
+    const label = plot().drawn.find(({ text }) => text === '500M')!;
+    expect(label.x + plot().measureText(label.text).width).toBeLessThan(800);
+  });
+
   it('still resets to the time frame, and can now zoom out further', () => {
     engine.setData(recent, { from: 0, to: recent.time.length });
     engine.update(full);

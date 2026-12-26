@@ -257,6 +257,41 @@ describe('the logarithmic scale', () => {
   });
 });
 
+describe('older bars', () => {
+  const COUNT = 600;
+  const days = (count: number) =>
+    chartData(
+      barsAt(
+        Array.from({ length: count }, (_, i) => (i - count) * 86_400),
+        // The same day has the same numbers, no matter how many there are before it.
+        (i) => ({ close: 100 + ((count - i) % 7), volume: 1 + ((count - i) * 37) % 100 }),
+      ),
+    );
+  const upAndDown = ({ context }: ReturnType<typeof draw>) =>
+    [COLORS.volume, COLORS.up, COLORS.down].map((color) => context.find('fill', color)?.steps);
+
+  it.each([1, 2, 3, 6])('leave every group of days as it is: %d more', (added) => {
+    // There are less than two pixels for a day, so four of them share a candle and a volume bar.
+    const input = { style: 'candles' } as const;
+    const before = draw(days(COUNT), input);
+    const view = { from: added, to: COUNT + added };
+    const after = draw({ ...days(COUNT + added), anchor: added }, { ...input, view });
+    expect(upAndDown(after)).toEqual(upAndDown(before));
+  });
+
+  it('can be the first ones of a group that is not complete', () => {
+    const { context } = draw({ ...days(COUNT), anchor: 3 }, { style: 'candles' });
+    for (const color of [COLORS.volume, COLORS.up, COLORS.down]) {
+      const { steps } = context.find('fill', color)!;
+      const numbers = steps.flatMap(([, ...numbers]) => numbers);
+      expect(numbers.every(Number.isFinite)).toBe(true);
+    }
+    const { steps } = context.find('fill', COLORS.volume)!;
+    expect(steps[0][1]).toBeLessThanOrEqual(0);
+    expect(steps).toHaveLength(COUNT / 4 + 1);
+  });
+});
+
 describe('dividends and splits', () => {
   const dividend = (index: number) => ({ index, dividend: 0.26, split: null });
   const split = (index: number) => ({ index, dividend: null, split: '4:1' });
