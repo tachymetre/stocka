@@ -293,6 +293,73 @@ describe('QuoteStore', () => {
     });
   });
 
+  describe('dividends and splits', () => {
+    const dayOf = (date: string) => at(date) / 86_400;
+    const dividends = (...dates: string[]) => dates.map((date, i): [number, number] => [dayOf(date), i + 1]);
+    /** What is in the chart, by the time of its bar. */
+    const shown = () => {
+      const { events, bars } = store.chart()!.data;
+      return events.map(({ index, dividend, split }) => {
+        const time = new Date(bars.time[index] * 1_000).toISOString().slice(0, 16);
+        return [time, dividend ?? split];
+      });
+    };
+
+    beforeEach(() => {
+      const year = barsAt(weekdays('2025-12-23', '2026-12-23'));
+      const history = barsAt(weekdays('2019-12-23', '2026-12-22'));
+      const week = barsAt(tradingMinutes(['2026-12-22', '2026-12-23'], 5));
+      const newest = { dividends: dividends('2026-08-10', '2026-12-23'), splits: [] };
+      server.chart(sampleQuote(), '1y', year, undefined, newest);
+      server.chart(sampleQuote(), 'max', history, undefined, {
+        // This was asked for some time ago.
+        dividends: dividends('2020-02-07', '2026-08-10'),
+        splits: [[dayOf('2020-08-31'), '4:1']],
+      });
+      server.chart(sampleQuote(), '5d', week, undefined, {
+        dividends: dividends('2026-12-23'),
+        splits: [],
+      });
+    });
+
+    it('are there for the whole history, and up to date', async () => {
+      const release = server.hold(chartUrl('AAPL', 'max'));
+      store.lookUp('AAPL');
+      await settle();
+      const recent = [
+        ['2026-08-10T00:00', 1],
+        ['2026-12-23T00:00', 2],
+      ];
+      expect(shown()).toEqual(recent);
+      release();
+      await settle();
+      expect(shown()).toEqual([['2020-02-07T00:00', 1], ['2020-08-31T00:00', '4:1'], ...recent]);
+      expect(store.chart()!.data.currency).toBe('USD');
+    });
+
+    it('are at the first price of their day in a chart of some days', async () => {
+      store.lookUp('AAPL', '5d');
+      await settle();
+      expect(shown()).toEqual([['2026-12-23T09:30', 1]]);
+    });
+
+    it('are not there for others', async () => {
+      store.lookUp('MSFT');
+      await settle();
+      expect(store.chart()!.data.events).toEqual([]);
+    });
+
+    it('appear on their day while the page is open', async () => {
+      store.lookUp('MSFT');
+      await settle();
+      const events = { dividends: dividends('2026-12-23'), splits: [] };
+      const quote = sampleQuote({ symbol: 'MSFT', time: APPLE.time + 15 });
+      server.chart(quote, '1y', barsAt(weekdays('2025-12-23', '2026-12-23')), undefined, events);
+      await store.refresh({ withClosed: true });
+      expect(shown()).toEqual([['2026-12-23T00:00', 1]]);
+    });
+  });
+
   describe('when something fails', () => {
     it('offers other symbols instead of an unknown one', async () => {
       const apple = { symbol: 'AAPL', name: 'Apple Inc.', exchange: 'NasdaqGS', type: 'EQUITY' };

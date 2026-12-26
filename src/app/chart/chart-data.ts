@@ -1,4 +1,5 @@
 import type { Bars } from '../../../shared/bars';
+import type { BarEvent } from './events';
 
 export type ChartStyle = 'line' | 'candles';
 
@@ -32,6 +33,7 @@ export interface ChartData {
    */
   readonly time: Float64Array;
   readonly intraday: boolean;
+  readonly currency: string;
   /** Decimals to show for prices. */
   readonly decimals: number;
   /** The close before the first bar, drawn as a dashed line to compare with. For one-day charts. */
@@ -41,6 +43,8 @@ export interface ChartData {
    * before may be another: Yahoo leaves out days for a while, and currencies have other closes.
    */
   readonly previousClose: number | null;
+  /** Dividends and splits, oldest first. */
+  readonly events: readonly BarEvent[];
   /** With any of these, the chart shows percentages instead of prices. */
   readonly compared: readonly ComparedLine[];
   /** Drawn over the prices. */

@@ -8,6 +8,7 @@ import type {
   Quote,
   QuoteDetails,
   SearchMatch,
+  StockEvents,
 } from '../../../shared/api';
 import { decodeBars } from '../../../shared/bars';
 import type { Bars, ClockOffsets } from '../../../shared/bars';
@@ -16,6 +17,7 @@ export interface Chart {
   readonly quote: Quote;
   readonly bars: Bars;
   readonly offsets?: ClockOffsets;
+  readonly events?: StockEvents;
 }
 
 /** A failure that can be explained to the person in front of the screen. */
@@ -208,8 +210,8 @@ function searchUrl(text: string): string {
   return `/api/search?q=${encodeURIComponent(text.trim().toLowerCase())}`;
 }
 
-function toChart({ quote, bars, offsets }: ChartResponse): Chart {
-  return { quote, bars: decodeBars(bars), offsets };
+function toChart({ bars, ...rest }: ChartResponse): Chart {
+  return { ...rest, bars: decodeBars(bars) };
 }
 
 async function receive(url: string, isLive: boolean): Promise<Answer> {

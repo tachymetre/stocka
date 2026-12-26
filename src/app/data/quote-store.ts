@@ -1,9 +1,10 @@
 import { Injector, Service, afterNextRender, computed, inject, signal } from '@angular/core';
 import { SYMBOL_PATTERN, normalizeSymbol } from '../../../shared/api';
-import type { Dataset, Quote, QuoteDetails, SearchMatch } from '../../../shared/api';
+import type { Dataset, Quote, QuoteDetails, SearchMatch, StockEvents } from '../../../shared/api';
 import { appendBars } from '../../../shared/bars';
 import type { Bars, ClockOffsets } from '../../../shared/bars';
 import type { ChartData } from '../chart/chart-data';
+import { mergeEvents, placeEvents } from '../chart/events';
 import {
   DEFAULT_TIME_FRAME,
   datasetFor,
@@ -301,7 +302,9 @@ export class QuoteStore {
     }
     const all = own?.bars ?? (full ? appendBars(full.bars, recent.bars) : recent.bars);
     const isBehind = quote.time > (own ?? recent).quote.time;
-    const data = toChartData(frame, isBehind ? endWith(quote, all) : all, quote);
+    const since = recent.bars.time[0] ?? Infinity;
+    const events = own ? own.events : mergeEvents(full?.events, recent.events, since);
+    const data = toChartData(frame, isBehind ? endWith(quote, all) : all, quote, events);
     const view = viewportFor(frame, data.time);
     this.#chart.set({ lookup, data, view, sources, offsets: own?.offsets });
     if (!isUpdate) this.#measure(startedAt);
@@ -409,7 +412,12 @@ function isSameDay(a: number, b: number): boolean {
   return Math.floor(a / DAY) === Math.floor(b / DAY);
 }
 
-function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {
+function toChartData(
+  frame: TimeFrame,
+  bars: Bars,
+  quote: Quote,
+  events: StockEvents | undefined,
+): ChartData {
   // Funds have one price per day, also in the short time frames.
   const intraday = !isDaily(frame) && bars.time.some((time) => time % DAY !== 0);
   const isLastOfToday = !intraday && bars.time.at(-1) === Math.floor(quote.time / DAY) * DAY;
@@ -418,9 +426,11 @@ function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {
     bars,
     time: frame === '1d' ? withRestOfDay(bars.time, quote.session, Date.now() / 1000) : bars.time,
     intraday,
+    currency: quote.currency,
     decimals: quote.decimals,
     reference: frame === '1d' ? quote.previousClose : null,
     previousClose: isLastOfToday ? quote.previousClose : null,
+    events: placeEvents(events, bars.time),
     compared: [],
     averages: [],
     strength: null,
