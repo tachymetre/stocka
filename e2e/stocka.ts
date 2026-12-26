@@ -265,6 +265,43 @@ export class Stocka {
   }
 
   /**
+   * Where the marks of dividends and splits are on the page, from left to right, give or take some
+   * pixels. In light mode, nothing else that small between the axes is dark and has no colour.
+   */
+  async marks(): Promise<{ x: number; y: number }[]> {
+    const box = (await this.chart.boundingBox())!;
+    const marks = await this.chart.locator('canvas').first().evaluate((element) => {
+      const canvas = element as HTMLCanvasElement;
+      const ratio = canvas.width / canvas.clientWidth;
+      const [width, height] = [canvas.width - Math.round(70 * ratio), canvas.height - Math.round(30 * ratio)];
+      const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')!;
+      copy.drawImage(canvas, 0, 0);
+      const { data } = copy.getImageData(0, 0, width, height);
+      const found: { left: number; right: number; top: number; bottom: number }[] = [];
+      for (let x = 0; x < width; x++) {
+        for (let y = 0; y < height; y++) {
+          const [red, green, blue] = data.subarray(4 * (y * width + x));
+          if (red > 0x70 || red !== green || green !== blue) continue;
+          let mark = found[found.length - 1];
+          // There is a little room between a letter and the circle around it.
+          const isNew = !mark || x - mark.right > 5 * ratio;
+          if (isNew) found.push((mark = { left: x, right: x, top: y, bottom: y }));
+          mark.right = x;
+          mark.top = Math.min(mark.top, y);
+          mark.bottom = Math.max(mark.bottom, y);
+        }
+      }
+      return found
+        .filter(({ top, bottom }) => bottom - top > 5 * ratio)
+        .map(({ left, right, top, bottom }) => ({
+          x: (left + right + 1) / 2 / ratio,
+          y: (top + bottom + 1) / 2 / ratio,
+        }));
+    });
+    return marks.map(({ x, y }) => ({ x: box.x + x, y: box.y + y }));
+  }
+
+  /**
    * How far below the top of the chart a line is, in pixels. The places are fractions of the width.
    */
   async lineAt(color: string, ...places: number[]): Promise<number[]> {

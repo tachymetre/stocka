@@ -113,6 +113,17 @@ test('a finger can change the scale without moving the chart', async ({ stocka }
   expect(await stocka.range()).toEqual(range);
 });
 
+test('a tap near a dividend tells what was paid, and it stays readable', async ({ page, stocka }) => {
+  await stocka.open('/?symbol=AAPL');
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  await stocka.chart.scrollIntoViewIfNeeded();
+  const marks = await stocka.marks();
+  expect(marks).toHaveLength(4);
+  await page.touchscreen.tap(marks[2].x + 10, marks[2].y - 10);
+  await expect(stocka.value('Date')).toHaveText('Aug 10, 2026');
+  await expect(stocka.chart).toHaveAttribute('aria-valuetext', /^Date Aug 10, 2026, Dividend 0\.27 USD, /);
+});
+
 test('buttons are large enough for a finger', async ({ page, stocka }) => {
   await stocka.open('/?symbol=AAPL&compare=MSFT+GOOG');
   await stocka.expectQuote('Apple Inc.', '273.55');
