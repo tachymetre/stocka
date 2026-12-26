@@ -1,7 +1,5 @@
 import { Component, computed, inject, input } from '@angular/core';
 import type { Quote } from '../../../shared/api';
-import { LivePrices } from '../data/live-prices';
-import { isOpen } from '../data/trading-hours';
 import { WatchlistStore } from '../data/watchlist-store';
 import { LiveButton } from '../live-button';
 import { Flash } from '../shared/flash';
@@ -42,11 +40,7 @@ import { changeArrow, formatDateTime, formatPercent, formatPrice } from '../shar
           }
         </p>
         <p class="muted">
-          @if (isOpen()) {
-            <app-live-button />
-          } @else {
-            Market closed
-          }
+          <app-live-button>Market closed</app-live-button>
           · {{ asOf() }}
         </p>
       } @else {
@@ -60,7 +54,6 @@ export class Headline {
   readonly symbol = input.required<string>();
   readonly quote = input.required<Quote | null>();
 
-  readonly #live = inject(LivePrices);
   protected readonly watchlist = inject(WatchlistStore);
   protected readonly isWatched = computed(() => this.watchlist.has(this.quote()?.symbol ?? ''));
   protected readonly hasNoRoom = computed(() => this.watchlist.isFull() && !this.isWatched());
@@ -83,9 +76,6 @@ export class Headline {
     return { amount, text };
   });
 
-  protected readonly isOpen = computed(() =>
-    isOpen(this.quote()?.session ?? null, this.#live.now()),
-  );
   protected readonly asOf = computed(() => {
     const quote = this.quote();
     return quote && `${formatDateTime(quote.time)} ${quote.zone}`;

@@ -1,6 +1,5 @@
 import { Component, afterRenderEffect, computed, inject, untracked } from '@angular/core';
 import { relativeChange } from './chart/summary';
-import { LivePrices } from './data/live-prices';
 import { WatchlistStore } from './data/watchlist-store';
 import { LiveButton } from './live-button';
 import { LookupLink } from './search/lookup-link';
@@ -24,9 +23,7 @@ const NO_PRICES = {
   template: `
     <div class="section-head">
       <h2 id="watchlist-title">Watchlist</h2>
-      @if (live.isOpen()) {
-        <app-live-button />
-      }
+      <app-live-button />
       @if (canTryAgain()) {
         <button type="button" (click)="store.load()">Try again</button>
       }
@@ -87,7 +84,6 @@ const NO_PRICES = {
 })
 export class Watchlist {
   protected readonly store = inject(WatchlistStore);
-  protected readonly live = inject(LivePrices);
 
   protected readonly rows = computed(() =>
     this.store.stocks().map(({ symbol, name }) => {
