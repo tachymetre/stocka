@@ -38,7 +38,7 @@ export function placeEvents(events: StockEvents | undefined, time: Float64Array)
     placed.set(index, { ...event, ...add(event) });
   };
   for (const [day, amount] of events.dividends) {
-    place(day, ({ dividend }) => ({ dividend: (dividend ?? 0) + amount }));
+    place(day, ({ dividend }) => ({ dividend: Number(((dividend ?? 0) + amount).toFixed(8)) }));
   }
   for (const [day, ratio] of events.splits) {
     place(day, ({ split }) => ({ split: split ? `${split}, ${ratio}` : ratio }));

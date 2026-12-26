@@ -79,7 +79,7 @@ export class QuoteStore {
     const { data, lookup, offsets } = chart;
     const compared = this.comparison.linesFor(data, lookup.frame, offsets);
     // What happened to only one of them would raise more questions than it answers.
-    return { ...chart, data: { ...data, compared, events: [] } };
+    return { ...chart, data: { ...data, compared, events: [], canHaveEvents: false } };
   });
   readonly details = this.#details.asReadonly();
   /** Why there is nothing to show for the symbol. */
@@ -432,6 +432,7 @@ function toChartData(
     reference: frame === '1d' ? quote.previousClose : null,
     previousClose: isLastOfToday ? quote.previousClose : null,
     events: placeEvents(events, bars.time),
+    canHaveEvents: ['EQUITY', 'ETF', 'MUTUALFUND'].includes(quote.type),
     compared: [],
     averages: [],
     strength: null,

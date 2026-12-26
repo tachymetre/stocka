@@ -178,7 +178,8 @@ describe('PriceChart', () => {
       { index: COUNT - 40, dividend: null, split: '4:1' },
       { index: COUNT - 3, dividend: 0.26, split: null },
     ];
-    const { page } = show({ chart: shown(chartData(daily.bars, { events })) });
+    const paying = chartData(daily.bars, { events, canHaveEvents: true });
+    const { page } = show({ chart: shown(paying) });
     const spoken = () => find(page, '[role=slider]').getAttribute('aria-valuetext');
     expect(textOf(find(page, '#chart-help'))).toContain('Shift with an arrow key');
     press(page, 'ArrowLeft', { shiftKey: true });

@@ -464,7 +464,7 @@ describe('crosshair', () => {
 
 describe('dividends and splits', () => {
   const events = [20, 83, 146, 209].map((index) => ({ index, dividend: 0.26, split: null }));
-  const paying = chartData(year.bars, { events });
+  const paying = chartData(year.bars, { events, canHaveEvents: true });
   /** Where the letter of an event is, from the left and from the top. */
   const letterAt = (position: number) => plot().drawn.filter(({ text }) => text === 'D')[position];
   const note = () => overlay().texts().find((text) => text.startsWith('Dividend'));
