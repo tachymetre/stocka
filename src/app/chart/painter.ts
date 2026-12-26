@@ -333,6 +333,8 @@ function drawEvents(context: Context, scene: Scene): void {
   }
   context.fillStyle = theme.muted;
   context.fill();
+  // Splits come last, on top of dividends from the weeks around them.
+  marks.sort((a, b) => Number(a.split !== null) - Number(b.split !== null));
   for (const event of marks) drawMark(context, scene, event, event.split !== null);
 }
 

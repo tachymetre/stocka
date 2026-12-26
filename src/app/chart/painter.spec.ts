@@ -288,6 +288,13 @@ describe('dividends and splits', () => {
     expect(ticks(context, scene)).toEqual([]);
   });
 
+  it('never hide a split behind a dividend', () => {
+    // General Electric paid a dividend less than two weeks after it had split.
+    const events = [dividend(60), split(70), dividend(79), dividend(142)];
+    const { context } = draw({ ...year, events });
+    expect(letters(context).map(({ text }) => text)).toEqual(['D', 'D', 'D', 'S']);
+  });
+
   it('are fine lines when there is no room for all the letters, except for splits', () => {
     const { context, scene } = draw(inDecades);
     expect(letters(context).map(({ text }) => text)).toEqual(['S']);
