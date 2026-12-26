@@ -23,6 +23,7 @@ const CLOSED = session(-10 * HOUR, -4 * HOUR);
 function fakeStore(sessions: Session[]) {
   return {
     lookup: signal<object | null>(null),
+    isLoading: signal(false),
     sessions: signal(sessions),
     refresh: vi.fn(async (_: { withClosed: boolean }) => true),
   };
@@ -33,8 +34,8 @@ let list: ReturnType<typeof fakeStore>;
 let live: LivePrices;
 let isHidden: boolean;
 
-beforeEach(() => {
-  vi.useFakeTimers({ now: NOON, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+beforeEach(async () => {
+  vi.useFakeTimers({ now: NOON - SECOND, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   isHidden = false;
   vi.spyOn(document, 'hidden', 'get').mockImplementation(() => isHidden);
   page = fakeStore([]);
@@ -48,6 +49,10 @@ beforeEach(() => {
   live = TestBed.inject(LivePrices);
   live.start();
   TestBed.tick();
+  // The first look at a new page comes early. From then on, it is noon.
+  await pass(SECOND);
+  expect(list.refresh).toHaveBeenCalledOnce();
+  list.refresh.mockClear();
 });
 
 /** Lets time go by, and everything happen that is due. */
@@ -81,13 +86,38 @@ describe('LivePrices', () => {
     page.sessions.set([OPEN]);
     page.lookup.set({});
     TestBed.tick();
-    // The page of a stock has just asked for everything itself.
-    expect(await refreshesIn(15 * SECOND - 1, page)).toBe(0);
-    expect(await refreshesIn(1, page)).toBe(1);
+    expect(await refreshesIn(MINUTE, page)).toBe(4);
     expect(list.refresh).not.toHaveBeenCalled();
     page.lookup.set(null);
     TestBed.tick();
-    expect(await refreshesIn(15 * SECOND)).toBe(1);
+    expect(await refreshesIn(MINUTE)).toBe(4);
+  });
+
+  it('looks early at a new page, because the server may only remember old prices', async () => {
+    page.sessions.set([OPEN]);
+    // Another stock, and then another time frame.
+    for (let i = 0; i < 2; i++) {
+      page.lookup.set({});
+      TestBed.tick();
+      expect(await refreshesIn(SECOND - 1, page)).toBe(0);
+      expect(await refreshesIn(1, page)).toBe(1);
+      expect(await refreshesIn(15 * SECOND - 1, page)).toBe(0);
+      expect(await refreshesIn(1, page)).toBe(1);
+    }
+  });
+
+  it('waits for a slow page to arrive', async () => {
+    page.sessions.set([OPEN]);
+    page.lookup.set({});
+    page.isLoading.set(true);
+    TestBed.tick();
+    // Until then, there is still the last stock on the screen.
+    expect(live.isOpen()).toBe(true);
+    expect(await refreshesIn(20 * SECOND, page)).toBe(0);
+    page.isLoading.set(false);
+    TestBed.tick();
+    expect(await refreshesIn(SECOND - 1, page)).toBe(0);
+    expect(await refreshesIn(1, page)).toBe(1);
   });
 
   it('knows an exchange is open as soon as the first price arrives', async () => {
@@ -98,7 +128,7 @@ describe('LivePrices', () => {
     page.sessions.set([OPEN]);
     TestBed.tick();
     expect(live.isOpen()).toBe(true);
-    expect(await refreshesIn(11 * SECOND, page)).toBe(1);
+    expect(await refreshesIn(0, page)).toBe(1);
   });
 
   it('asks less often for longer lists', async () => {
@@ -162,7 +192,8 @@ describe('LivePrices', () => {
   it('looks every ten minutes whether a new day has begun', async () => {
     list.sessions.set([CLOSED, null]);
     TestBed.tick();
-    expect(await refreshesIn(10 * MINUTE - 1)).toBe(0);
+    // The page was opened one second before noon.
+    expect(await refreshesIn(10 * MINUTE - SECOND - 1)).toBe(0);
     expect(await refreshesIn(1)).toBe(1);
     expect(await refreshesIn(HOUR)).toBe(6);
     // It has.
@@ -186,9 +217,9 @@ describe('LivePrices', () => {
     page.sessions.set([OPEN]);
     page.lookup.set({});
     TestBed.tick();
-    await pass(10 * MINUTE - 1);
+    await pass(10 * MINUTE);
     expect(page.refresh).not.toHaveBeenCalledWith({ withClosed: true });
-    await pass(1);
+    await pass(SECOND);
     expect(page.refresh).toHaveBeenLastCalledWith({ withClosed: true });
   });
 
@@ -273,13 +304,15 @@ describe('LivePrices', () => {
     page.refresh.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
     page.lookup.set({});
     TestBed.tick();
-    await pass(15 * SECOND);
+    await pass(SECOND);
     page.lookup.set({});
     TestBed.tick();
-    await pass(5 * SECOND);
+    await pass(SECOND / 2);
     answer(false);
-    expect(await refreshesIn(10 * SECOND - 1, page)).toBe(0);
+    expect(await refreshesIn(SECOND / 2 - 1, page)).toBe(0);
     expect(await refreshesIn(1, page)).toBe(1);
+    answer(true);
+    expect(await refreshesIn(15 * SECOND, page)).toBe(1);
   });
 
   it('has nothing to do without any stocks', async () => {

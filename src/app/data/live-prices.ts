@@ -5,6 +5,8 @@ import { WatchlistStore } from './watchlist-store';
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
+/** A page begins with what the server remembers, and that can be some minutes old. */
+const FIRST_PAUSE = SECOND;
 /** Yahoo has a new price every few seconds. This is often enough to see how a stock moves. */
 const PAUSE = 15 * SECOND;
 /** Yahoo gets twenty questions a minute at most, no matter how much is on the screen. */
@@ -32,6 +34,8 @@ export class LivePrices {
   #refreshedAt = 0;
   /** The last time that this included closed exchanges. */
   #lookedAt = 0;
+  /** Nothing has been refreshed since this page was opened. */
+  #isNew = true;
   #failures = 0;
   #isRefreshing = false;
 
@@ -49,11 +53,14 @@ export class LivePrices {
   /** Begins to follow the market. There is none during prerendering. */
   start(): void {
     const options = { injector: this.#injector };
-    // Whatever appears on the screen has just been asked for.
+    // Begins again with every page, and once more when a slow one has arrived.
     effect(() => {
       this.#page.lookup();
+      this.#page.isLoading();
       this.#refreshedAt = this.#lookedAt = Date.now();
+      this.#isNew = true;
       this.#failures = 0;
+      untracked(() => this.#plan());
     }, options);
     effect(() => {
       this.#shown().sessions();
@@ -77,16 +84,18 @@ export class LivePrices {
     clearTimeout(this.#timer);
     this.#now.set(Date.now() / 1000);
     const sessions = this.#shown().sessions();
-    const isIdle = this.#isPaused() || document.hidden || sessions.length === 0;
+    const isWaiting = this.#page.isLoading() || sessions.length === 0;
+    const isIdle = this.#isPaused() || document.hidden || isWaiting;
     // After a refresh, there will be a new plan anyway.
     if (isIdle || this.#isRefreshing) return;
 
     const traded = tradedNow(sessions, (session) => session, this.#now()).length;
     const pause = Math.max(PAUSE, traded * PAUSE_PER_STOCK) * 2 ** this.#failures;
+    const next = this.#isNew ? FIRST_PAUSE : Math.min(pause, LONGEST_PAUSE);
     const openings = sessions.map((session) => (session?.start ?? 0) * SECOND);
     const due =
       traded > 0
-        ? this.#refreshedAt + Math.min(pause, LONGEST_PAUSE)
+        ? this.#refreshedAt + next
         : Math.min(
             this.#lookedAt + PAUSE_WHEN_CLOSED,
             ...openings.filter((opening) => opening > Date.now()),
@@ -108,6 +117,7 @@ export class LivePrices {
     this.#isRefreshing = false;
     // By now, someone may be looking at something else, and that begins with a pause of its own.
     if (lookup === this.#page.lookup()) {
+      this.#isNew = false;
       // On a slow connection, there is a pause between an answer and the next question as well.
       this.#refreshedAt = Date.now();
       if (withClosed) this.#lookedAt = this.#refreshedAt;

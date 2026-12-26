@@ -15,7 +15,7 @@ declare global {
 interface Trade {
   readonly price: number;
   readonly session: Quote['session'] | undefined;
-  /** How many there have been, which is also how many seconds they are apart. */
+  /** How many there have been. They are a quarter of a minute apart. */
   readonly count: number;
 }
 
@@ -155,7 +155,7 @@ export class Stocka {
       const quote = {
         ...answer.quote,
         price: trade.price,
-        time: answer.quote.time + trade.count,
+        time: answer.quote.time + trade.count * 15,
         session: trade.session ?? answer.quote.session,
       };
       const bars = decodeBars(answer.bars);

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { TRADING, expect, test } from './stocka';
 
 /** The stocks whose prices the page asks for from now on, or `list` for the whole watchlist. */
@@ -29,7 +29,8 @@ test.describe('while the market is open', () => {
     const before = await stocka.fingerprint();
 
     await stocka.trade({ AAPL: 280 });
-    await stocka.skip(15);
+    // What the server remembers can be old, so the first look comes early.
+    await stocka.skip(1);
     await expect(stocka.price).toHaveText('280.00');
     await expect(page.getByTestId('change')).toHaveText('▲ 2.05 (0.74%)');
     await expect(page).toHaveTitle('AAPL 280.00 ▲ 0.74% · Stocka');
@@ -103,6 +104,27 @@ test.describe('while the market is open', () => {
     expect(await page.evaluate(() => (window as unknown as { shifts: number[] }).shifts)).toEqual([]);
   });
 
+  test('the price never goes back when someone changes the time frame', async ({ page, stocka }) => {
+    await stocka.open('/?symbol=AAPL&range=1d');
+    await stocka.expectQuote('Apple Inc.', '273.55');
+    await stocka.trade({ AAPL: 280 });
+    await stocka.skip(1);
+    await expect(stocka.price).toHaveText('280.00');
+    await page.evaluate(() => {
+      const prices = ((window as unknown as { prices: unknown[] }).prices = [] as unknown[]);
+      const price = document.querySelector('[data-testid=price]')!;
+      const note = () => prices.push(price.textContent);
+      new MutationObserver(note).observe(price, { characterData: true, subtree: true });
+    });
+    // The browser only remembers the year from the time before that.
+    await stocka.button('1Y').click();
+    await expect(stocka.value('Range')).toHaveText('Dec 23, 2025 – Dec 23, 2026');
+    await stocka.expectQuote('Apple Inc.', '280.00');
+    const latest = stocka.history.getByRole('row').nth(1).getByRole('cell').nth(3);
+    await expect(latest).toHaveText('280.00');
+    expect(await page.evaluate(() => (window as unknown as { prices: unknown[] }).prices)).toEqual([]);
+  });
+
   test('someone can drag the chart right through it', async ({ page, stocka }) => {
     await stocka.open('/?symbol=AAPL&range=6m');
     await stocka.expectQuote('Apple Inc.', '273.55');
@@ -168,9 +190,12 @@ test.describe('while the market is open', () => {
   test('a server that fails is not bothered, and nothing gets lost', async ({ page, stocka }) => {
     await stocka.open('/?symbol=AAPL');
     await stocka.expectQuote('Apple Inc.', '273.55');
-    await page.waitForLoadState('networkidle');
+    await stocka.trade({ AAPL: 274 });
+    await stocka.skip(1);
+    await expect(stocka.price).toHaveText('274.00');
     const requests = watchRequests(page);
-    await page.route('**/api/chart/**', (route) => route.abort());
+    const fail = (route: Route) => route.abort();
+    await page.route('**/api/chart/**', fail);
     // Each pause is twice as long as the one before.
     for (const seconds of [15, 30, 60, 120]) {
       requests.length = 0;
@@ -181,9 +206,9 @@ test.describe('while the market is open', () => {
       await failure;
       expect(requests).toEqual(['AAPL']);
     }
-    await stocka.expectQuote('Apple Inc.', '273.55');
+    await stocka.expectQuote('Apple Inc.', '274.00');
     await expect(page.getByRole('alert')).toHaveCount(0);
-    await page.unroute('**/api/chart/**');
+    await page.unroute('**/api/chart/**', fail);
     await stocka.trade({ AAPL: 280 });
     await stocka.skip(240);
     await expect(stocka.price).toHaveText('280.00');

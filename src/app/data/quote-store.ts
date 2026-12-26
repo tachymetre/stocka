@@ -39,7 +39,6 @@ export type Details =
   | { readonly state: 'failed' };
 
 const LOADING: Details = { state: 'loading' };
-const MINUTE = 60;
 const DAY = 86_400;
 
 /**
@@ -294,14 +293,15 @@ export class QuoteStore {
     const isUpdate = shown?.lookup === lookup;
     if (isUpdate && sameItems(shown.sources, sources)) return true;
 
-    const quote = own ? latestQuote(recent.quote, own.quote) : recent.quote;
+    const quote = latestQuote(recent.quote, own?.quote, this.#quote());
     this.#quote.set(quote);
     if (!isComplete) {
       this.#chart.set(null);
       return true;
     }
-    const bars = own?.bars ?? (full ? appendBars(full.bars, recent.bars) : recent.bars);
-    const data = toChartData(frame, bars, quote);
+    const all = own?.bars ?? (full ? appendBars(full.bars, recent.bars) : recent.bars);
+    const isBehind = quote.time > (own ?? recent).quote.time;
+    const data = toChartData(frame, isBehind ? endWith(quote, all) : all, quote);
     const view = viewportFor(frame, data.time);
     this.#chart.set({ lookup, data, view, sources, offsets: own?.offsets });
     if (!isUpdate) this.#measure(startedAt);
@@ -380,14 +380,33 @@ function newestBars(frame: TimeFrame): Dataset {
 }
 
 /**
- * The quote for a chart within a day. It comes from the same answer as the bars, because two
- * answers can be seconds apart, and headline and chart must not contradict each other. Only the
- * days know the official opening price, though.
+ * What the browser and the server remember can be older than what is on the screen already, and
+ * even two answers from the same moment can be some seconds apart. But a price never goes back.
  */
-function latestQuote(ofYear: Quote, ofDay: Quote): Quote {
-  if (ofDay.time <= ofYear.time - MINUTE) return ofYear;
-  const isSameDay = Math.floor(ofDay.time / DAY) === Math.floor(ofYear.time / DAY);
-  return { ...ofDay, symbol: ofYear.symbol, open: isSameDay ? ofYear.open : ofDay.open };
+function latestQuote(ofYear: Quote, ofDay: Quote | undefined, shown: Quote | null): Quote {
+  let latest = ofYear;
+  if (ofDay && ofDay.time >= latest.time) {
+    // Only the days know the official opening price.
+    const open = isSameDay(ofDay.time, ofYear.time) ? ofYear.open : ofDay.open;
+    latest = { ...ofDay, symbol: ofYear.symbol, open };
+  }
+  return shown?.symbol === latest.symbol && shown.time > latest.time ? shown : latest;
+}
+
+/** Lets a chart of the same day end with the price in the headline, so that they always agree. */
+function endWith({ price, time }: Quote, bars: Bars): Bars {
+  const last = bars.time.length - 1;
+  if (last < 0 || !isSameDay(bars.time[last], time)) return bars;
+  // What is in memory stays as it came.
+  const [high, low, close] = [bars.high.slice(), bars.low.slice(), bars.close.slice()];
+  high[last] = Math.max(high[last], price);
+  low[last] = Math.min(low[last], price);
+  close[last] = price;
+  return { ...bars, high, low, close };
+}
+
+function isSameDay(a: number, b: number): boolean {
+  return Math.floor(a / DAY) === Math.floor(b / DAY);
 }
 
 function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {

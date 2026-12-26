@@ -426,6 +426,8 @@ describe('QuoteStore', () => {
     const trade = (symbol: string, price: number, seconds: number) =>
       server.stock(sampleQuote({ symbol, price, session: OPEN, time: APPLE.time + seconds }));
     const priceInChart = () => store.chart()!.data.bars.close.at(-1);
+    const day = barsAt([at('2026-12-23 15:59')], () => ({ close: 274 }));
+    const year = barsAt(weekdays('2025-12-23', '2026-12-23'));
     /** The requests that were made while something happened. */
     const requestsDuring = async (action: () => unknown) => {
       const before = server.requests.length;
@@ -471,37 +473,91 @@ describe('QuoteStore', () => {
       expect([store.quote()!.price, priceInChart()]).toEqual([275, 275]);
     });
 
-    it('does not contradict the chart when the two answers of a lookup are seconds apart', async () => {
-      const day = barsAt([at('2026-12-23 15:59')], () => ({ close: 274 }));
-      const year = barsAt(weekdays('2025-12-23', '2026-12-23'));
+    // Yahoo's answers for the same moment can be some seconds apart, and the server remembers old ones.
+    it.each([
+      [-8, 274],
+      [8, 275],
+      [300, 275],
+    ])('never contradicts its chart when the year is %d seconds newer', async (seconds, latest) => {
       const publish = (price: number, seconds: number, ...rest: ['1d' | '1y', typeof day]) => {
         const time = APPLE.time + seconds;
         server.chart(sampleQuote({ symbol: 'MSFT', price, session: OPEN, time }), ...rest);
       };
       publish(274, 0, '1d', day);
-      publish(275, 8, '1y', year);
+      publish(275, seconds, '1y', year);
       const requests = await requestsDuring(() => store.lookUp('MSFT', '1d'));
       const both = [chartUrl('MSFT', '1y'), chartUrl('MSFT', '1d')];
       expect(requests).toEqual(expect.arrayContaining(both));
-      expect([store.quote()!.price, priceInChart()]).toEqual([274, 274]);
+      expect([store.quote()!.price, priceInChart()]).toEqual([latest, latest]);
     });
 
-    it('never goes back to an older price from memory', async () => {
-      store.changeFrame('1d');
+    it.each([
+      ['1y', '1d'],
+      ['1d', '1y'],
+      ['1d', '5d'],
+    ] as const)('never goes back to an older price, from %s to %s', async (frame, next) => {
+      const publish = (price: number, seconds: number, dataset: '1y' | '1d' | '5d') => {
+        const quote = sampleQuote({ price, session: OPEN, time: APPLE.time + seconds });
+        const times = dataset === '1y' ? [...year.time] : [...day.time];
+        server.chart(quote, dataset, barsAt(times, () => ({ close: price })));
+      };
+      store.changeFrame(next);
+      store.changeFrame(frame);
       await settle();
-      store.changeFrame('1y');
-      trade('AAPL', 280, 5 * 60);
+      publish(280, 15, frame);
       await store.refresh();
       expect(store.quote()!.price).toBe(280);
-      // The chart of the day is five minutes old by now.
+      // This or the server only remembers a chart that is older than what is on the screen.
+      store.changeFrame(next);
+      expect(store.chart()!.lookup.frame).toBe(next);
+      expect([store.quote()!.price, priceInChart()]).toEqual([280, 280]);
+      expect(store.chart()!.data.bars.high.at(-1)).toBeGreaterThanOrEqual(280);
+      await settle();
+      expect([store.quote()!.price, priceInChart()]).toEqual([280, 280]);
+      // The next price does not have to be higher.
+      publish(260, 30, next);
+      await store.refresh();
+      expect([store.quote()!.price, priceInChart()]).toEqual([260, 260]);
+    });
+
+    it('ends a chart with the latest price, but does not change what is in memory', async () => {
       store.changeFrame('1d');
-      expect(store.chart()!.lookup.frame).toBe('1d');
-      expect(store.quote()!.price).toBe(280);
+      await settle();
+      const { close, high, low } = store.chart()!.data.bars;
+      const before = [close, high, low].map((prices) => prices.at(-1));
+      for (const [price, seconds] of [[900, 15], [1, 30]]) {
+        store.changeFrame('1y');
+        trade('AAPL', price, seconds);
+        await store.refresh();
+        store.changeFrame('1d');
+        const { bars } = store.chart()!.data;
+        expect(bars.close.at(-1)).toBe(price);
+        expect((price === 1 ? bars.low : bars.high).at(-1)).toBe(price);
+      }
+      expect([close, high, low].map((prices) => prices.at(-1))).toEqual(before);
+    });
+
+    it('does not put the price of today into the chart of yesterday', async () => {
+      store.changeFrame('1d');
+      await settle();
+      const yesterday = priceInChart();
+      store.changeFrame('1y');
+      trade('AAPL', 290, 20 * 3_600);
+      await store.refresh();
+      // The browser still remembers the last day, and that ended with another price.
+      store.changeFrame('1d');
+      expect([store.quote()!.price, priceInChart()]).toEqual([290, yesterday]);
+    });
+
+    it('does not mix up the prices of two stocks', async () => {
+      trade('MSFT', 480, -3_600);
+      store.lookUp('MSFT');
+      await settle();
+      expect(store.quote()!.price).toBe(480);
     });
 
     it('keeps the official opening price, which the minutes of a day do not know', async () => {
       const official = store.quote()!.open;
-      const day = barsAt([at('2026-12-23 15:59')], () => ({ close: 274 }));
       const minutes = { symbol: 'AAPL=X', price: 274, open: 270.12, session: OPEN };
       const publish = (time: number) =>
         server.answer(chartUrl('AAPL', '1d'), {
