@@ -30,11 +30,21 @@ export interface Quote {
   readonly session: { readonly start: number; readonly end: number } | null;
 }
 
+/** What happened to a stock, oldest first. Days are counted from 1970, by the clock of the exchange. */
+export interface StockEvents {
+  /** What was paid for a share. Like all prices, it takes later splits into account. */
+  readonly dividends: readonly (readonly [day: number, amount: number])[];
+  /** How many new shares there were for how many old ones, e.g. `4:1`. */
+  readonly splits: readonly (readonly [day: number, ratio: string])[];
+}
+
 export interface ChartResponse {
   readonly quote: Quote;
   readonly bars: EncodedBars;
   /** Only for bars within a day. Those of whole days are compared by date. */
   readonly offsets?: ClockOffsets;
+  /** Only when there were any. */
+  readonly events?: StockEvents;
 }
 
 /** One stock in a list: enough for a line with its price and a tiny chart. */

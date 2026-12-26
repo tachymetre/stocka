@@ -87,6 +87,7 @@ export class YahooClient {
     return this.#json(`/v8/finance/chart/${encodeURIComponent(symbol)}`, {
       ...window,
       includePrePost: 'false',
+      events: 'div|split',
     });
   }
 

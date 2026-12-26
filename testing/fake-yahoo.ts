@@ -12,6 +12,8 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
 const DAY = 86_400;
 const MINUTE = 60;
+/** Dividends come four times a year. */
+const QUARTER = 91 * DAY;
 
 /** The simulated clock stands still: Wednesday, 23 December 2026, 4:00 PM in New York. */
 const FAKE_NOW = Date.UTC(2026, 11, 23, 21) / 1000;
@@ -90,6 +92,37 @@ const INSTRUMENTS: readonly Instrument[] = [
   { symbol: 'EURUSD=X', name: 'EUR/USD', type: 'CURRENCY', currency: 'USD', zone: 'Europe/London', zoneName: 'GMT', offset: 0, summerTime: true, opens: 0, closes: DAY, weekends: false, since: '2003-12-01', from: 1.1965, to: 1.1782, volume: 0, priceHint: 4, intraday: true, details: null },
   { symbol: '7203.T', name: 'Toyota Motor Corporation', type: 'EQUITY', currency: 'JPY', zone: 'Asia/Tokyo', zoneName: 'JST', offset: 9 * 3600, summerTime: false, opens: 9 * 3600, closes: 15.5 * 3600, weekends: false, since: '1999-05-06', from: 710, to: 3_321, volume: 2e7, priceHint: 2, intraday: true, missing: 'yesterday', details: APPLE_DETAILS },
 ];
+
+/** Dividends that rise from one amount to another, every 13 weeks until the last one. */
+interface Payouts {
+  readonly since: string;
+  readonly last: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** What happened to whom. The splits of Alphabet, Apple and Toyota are real. */
+const PAYOUTS: Readonly<Record<string, readonly Payouts[]>> = {
+  AAPL: [
+    { since: '1987-05-11', last: '1995-11-20', from: 0.000536, to: 0.001071 },
+    { since: '2012-08-09', last: '2026-11-09', from: 0.094643, to: 0.27 },
+  ],
+  MSFT: [{ since: '2003-02-19', last: '2026-11-18', from: 0.08, to: 0.91 }],
+  GOOG: [{ since: '2024-06-10', last: '2026-12-07', from: 0.2, to: 0.22 }],
+  SPY: [{ since: '1993-03-19', last: '2026-12-18', from: 0.213, to: 1.99 }],
+  VFIAX: [{ since: '2001-03-23', last: '2026-12-21', from: 0.297, to: 1.96 }],
+  NODETAIL: [{ since: '2026-12-23', last: '2026-12-23', from: 0.15, to: 0.15 }],
+  '7203.T': [{ since: '2016-09-28', last: '2021-09-29', from: 20, to: 24 }],
+};
+
+const SPLITS: Readonly<Record<string, readonly (readonly [string, number, number])[]>> = {
+  AAPL: [['1987-06-16', 2, 1], ['2000-06-21', 2, 1], ['2005-02-28', 2, 1], ['2014-06-09', 7, 1], ['2020-08-31', 4, 1]],
+  // On a Sunday, when nobody trades.
+  MSFT: [['1999-03-28', 2, 1], ['2003-02-18', 2, 1]],
+  GOOG: [['2014-03-27', 2002, 1000], ['2015-04-27', 10_027_455, 10_000_000], ['2022-07-18', 20, 1]],
+  // On the same day as a dividend.
+  '7203.T': [['2021-09-29', 5, 1]],
+};
 
 interface Day {
   /** Midnight of the calendar day as if it were UTC. */
@@ -183,6 +216,35 @@ function utcOffset(instrument: Instrument, date: number): number {
   return instrument.offset + (date >= starts && date < ends ? 3600 : 0);
 }
 
+/** Dividends and splits between two moments, by the time when the exchange opened that day. */
+function eventsBetween(instrument: Instrument, from: number, to: number): Record<string, unknown> {
+  const opening = (date: number) => date + instrument.opens - utcOffset(instrument, date);
+  const during = <Event extends { readonly date: number }>(events: Event[]) =>
+    Object.fromEntries(
+      events.filter(({ date }) => date >= from && date <= to).map((event) => [event.date, event]),
+    );
+  const dividends = (PAYOUTS[instrument.symbol] ?? []).flatMap(({ since, last, from, to }) => {
+    const [start, end] = [since, last].map((day) => Date.parse(day) / 1000);
+    const count = Math.floor((end - start) / QUARTER);
+    return Array.from({ length: count + 1 }, (_, before) => {
+      const amount = to - (count > 0 ? ((to - from) * before) / count : 0);
+      return {
+        amount: round(amount, amount < 0.1 ? 6 : 2),
+        date: opening(end - before * QUARTER),
+      };
+    });
+  });
+  const splits = (SPLITS[instrument.symbol] ?? []).map(([day, numerator, denominator]) => ({
+    date: opening(Date.parse(day) / 1000),
+    numerator,
+    denominator,
+    splitRatio: `${numerator}:${denominator}`,
+  }));
+  const events = { dividends: during(dividends), splits: during(splits) };
+  // What there is nothing of is not even mentioned.
+  return Object.fromEntries(Object.entries(events).filter(([, all]) => Object.keys(all).length > 0));
+}
+
 /** Yahoo's prices carry 32-bit float noise: 273.55 arrives as 273.54998779296875. */
 const float32 = Math.fround;
 
@@ -258,6 +320,7 @@ function chart(instrument: Instrument, query: URLSearchParams, price = instrumen
   if (interval === '1d' && instrument.missing === 'close of today') close[close.length - 1] = null;
   const year = days.slice(-252);
   const yesterday = days[Math.max(0, days.length - 2)];
+  const events = query.has('events') ? eventsBetween(instrument, rows[0][0], FAKE_NOW) : {};
   const isCoin = instrument.type === 'CRYPTOCURRENCY';
   // Coins are compared with the price of 24 hours ago, and everything else with the previous close.
   const change = price - (isCoin ? yesterday.open : yesterday.close);
@@ -302,6 +365,7 @@ function chart(instrument: Instrument, query: URLSearchParams, price = instrumen
             validRanges: ['1d', '5d', '1mo', '3mo', '6mo', '1y', '2y', '5y', '10y', 'ytd', 'max'],
           },
           timestamp: rows.map(([time]) => time),
+          ...(Object.keys(events).length > 0 && { events }),
           indicators: {
             quote: [
               { open: column('open'), high: column('high'), low: column('low'), close, volume: rows.map(([, day]) => day?.volume ?? null) },

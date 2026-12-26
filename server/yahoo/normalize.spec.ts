@@ -320,6 +320,89 @@ describe('normalizeChart', () => {
     expect(quote).toMatchObject({ price: 12.5, time: utc('2026-12-23'), previousClose: 11.8, open: 12 });
   });
 
+  describe('dividends and splits', () => {
+    const eventsOf = (events: unknown, meta = {}) =>
+      normalizeChart(yahooChart({ meta, result: { events } })).events;
+    const day = (date: string) => utc(date) / 86_400;
+    const dividend = (time: string, amount: unknown = 0.26) => ({ amount, date: utc(time) });
+    const split = (numerator: unknown, denominator: unknown, time = '2026-12-22T14:30:00Z') => ({
+      date: utc(time),
+      numerator,
+      denominator,
+      splitRatio: `${numerator}:${denominator}`,
+    });
+
+    it('come oldest first, although those from before 1970 are last at Yahoo', () => {
+      const dividends = {
+        '1798040200': dividend('2026-12-22T14:30:00Z', 0.27),
+        '-252322200': dividend('1962-01-02T15:30:00Z', 0.0016),
+      };
+      const splits = { '1797953800': split(4, 1, '2026-12-21T14:30:00Z') };
+      expect(eventsOf({ dividends, splits })).toEqual({
+        dividends: [
+          [day('1962-01-02'), 0.0016],
+          [day('2026-12-22'), 0.27],
+        ],
+        splits: [[day('2026-12-21'), '4:1']],
+      });
+    });
+
+    it('belong to a day in the calendar of the exchange', () => {
+      // Ten in the morning in Sydney, while it is still the day before in London.
+      const dividends = { a: dividend('2026-12-20T23:00:00Z') };
+      const events = eventsOf({ dividends }, { exchangeTimezoneName: 'Australia/Sydney' });
+      expect(events!.dividends).toEqual([[day('2026-12-21'), 0.26]]);
+    });
+
+    it.each([undefined, null, {}, [], { dividends: {}, splits: {} }, { dividends: 'none' }])(
+      'are left out when there are none: %j',
+      (events) => {
+        expect(eventsOf(events)).toBeUndefined();
+      },
+    );
+
+    it.each([
+      [4, 1, '4:1'],
+      [3, 2, '3:2'],
+      [1, 20, '1:20'],
+      [6, 11, '6:11'],
+      [50, 1, '50:1'],
+      [110, 100, '11:10'],
+      // Yahoo turns spin-offs into splits.
+      [1281, 1000, '1.281:1'],
+      [10_027_455, 10_000_000, '1.003:1'],
+      [1000, 996, '1.004:1'],
+      [1000, 1281, '1:1.281'],
+      [2.0651, 1, '2.065:1'],
+    ])('have a ratio that can be read: %d for %d', (numerator, denominator, ratio) => {
+      expect(eventsOf({ splits: { a: split(numerator, denominator) } })!.splits[0][1]).toBe(ratio);
+    });
+
+    it.each([
+      [0.26, 0.26],
+      [1.485656, 1.4857],
+      [0.000536, 0.000536],
+      [12.925, 12.925],
+      [123_456.7, 123_457],
+    ])('do not claim to be more exact than they are: %d', (amount, expected) => {
+      const { dividends } = eventsOf({ dividends: { a: dividend('2026-12-22T14:30:00Z', amount) } })!;
+      expect(dividends[0][1]).toBe(expected);
+    });
+
+    it('are left out when they make no sense', () => {
+      const time = '2026-12-22T14:30:00Z';
+      const amounts = [0, -1, null, '0.26', NaN];
+      const dividends = { ...amounts.map((amount) => dividend(time, amount)), undated: { amount: 1 } };
+      const ratios = [[1, 1], [0, 1], [1, 0], [null, 1], [2, 'x'], [1_000_001, 1_000_000]];
+      const splits = { ...ratios.map(([a, b]) => split(a, b)), undated: { numerator: 2, denominator: 1 } };
+      expect(eventsOf({ dividends, splits })).toBeUndefined();
+      expect(eventsOf({ dividends: { ...dividends, fine: dividend(time) }, splits })).toEqual({
+        dividends: [[day('2026-12-22'), 0.26]],
+        splits: [],
+      });
+    });
+  });
+
   describe('the previous close', () => {
     const withoutYesterday = {
       open: [10, null, 12],
