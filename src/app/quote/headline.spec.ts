@@ -2,10 +2,9 @@ import { TestBed } from '@angular/core/testing';
 import { MAX_OVERVIEWS } from '../../../shared/api';
 import { sampleQuote } from '../../testing/fake-server';
 import { change, find, render, textOf } from '../../testing/render';
+import { LivePrices } from '../data/live-prices';
 import { WatchlistStore } from '../data/watchlist-store';
 import { Headline } from './headline';
-
-const session = { start: 1_000_000, end: 1_023_400 };
 
 describe('Headline', () => {
   it('shows name, price and the change since the previous close', () => {
@@ -42,14 +41,13 @@ describe('Headline', () => {
     expect(textOf(find(page, '[data-testid=change]'))).toBe('▲ 0.0020 (0.17%)');
   });
 
-  it.each([
-    ['during the session', session.start, 'Market open'],
-    ['at the bell', session.end, 'Market closed'],
-    ['before the session', session.start - 1, 'Market closed'],
-  ])('knows whether the market is open %s', (_, now, expected) => {
-    vi.spyOn(Date, 'now').mockReturnValue(now * 1000);
-    const page = render(Headline, { symbol: 'AAPL', quote: sampleQuote({ session }) });
-    expect(textOf(page.nativeElement)).toContain(`${expected} · Dec 23, 2026, 4:00 PM EST`);
+  it('says when the price is from, and whether there will be another one soon', () => {
+    const page = render(Headline, { symbol: 'AAPL', quote: sampleQuote() });
+    expect(textOf(page.nativeElement)).toContain('Market closed · Dec 23, 2026, 4:00 PM EST');
+    // The button is the same as on the watchlist, and so is the pause.
+    TestBed.inject(LivePrices).toggle();
+    page.detectChanges();
+    expect(textOf(page.nativeElement)).toContain('Live · Dec 23, 2026, 4:00 PM EST');
   });
 
   it('names the symbol while the quote is on its way', () => {

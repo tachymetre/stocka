@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { FakeServer, chartUrl, sampleDetails, sampleQuote, settle } from '../../testing/fake-server';
-import { at, barsAt, weekdays } from '../../testing/sample-bars';
+import { at, barsAt, tradingMinutes, weekdays } from '../../testing/sample-bars';
+import { encodeBars } from '../../../shared/bars';
 import { QuoteStore } from './quote-store';
 
 const APPLE = sampleQuote();
@@ -415,10 +416,261 @@ describe('QuoteStore', () => {
     });
   });
 
+  describe('following the prices', () => {
+    const OPEN = {
+      start: Date.UTC(2026, 11, 23, 14, 30) / 1000,
+      end: Date.UTC(2026, 11, 23, 21) / 1000,
+    };
+    const YEAR = chartUrl('AAPL', '1y');
+    /** A new price, some seconds later. */
+    const trade = (symbol: string, price: number, seconds: number) =>
+      server.stock(sampleQuote({ symbol, price, session: OPEN, time: APPLE.time + seconds }));
+    const priceInChart = () => store.chart()!.data.bars.close.at(-1);
+    const day = barsAt([at('2026-12-23 15:59')], () => ({ close: 274 }));
+    const year = barsAt(weekdays('2025-12-23', '2026-12-23'));
+    /** The requests that were made while something happened. */
+    const requestsDuring = async (action: () => unknown) => {
+      const before = server.requests.length;
+      await action();
+      await settle();
+      return server.requests.slice(before);
+    };
+
+    beforeEach(async () => {
+      vi.spyOn(Date, 'now').mockReturnValue((OPEN.end - 3_600) * 1000);
+      for (const symbol of ['AAPL', 'MSFT', 'GOOG']) trade(symbol, 273.5, 0);
+      store.lookUp('AAPL');
+      await settle();
+    });
+
+    it('brings the page up to date with a single request, and leaves the chart where it is', async () => {
+      const { lookup } = store.chart()!;
+      trade('AAPL', 274, 15);
+      expect(await requestsDuring(() => store.refresh())).toEqual([YEAR]);
+      expect(server.liveRequests).toEqual([YEAR]);
+      expect(store.quote()!.price).toBe(274);
+      // Nobody has asked for this one.
+      expect(store.askedQuote()!.price).toBe(273.5);
+      expect(store.chart()!.lookup).toBe(lookup);
+      expect(store.isLoading()).toBe(false);
+      expect(server.countOf(chartUrl('AAPL', 'max'))).toBe(1);
+    });
+
+    it.each(['6m', '5y', 'max'] as const)('never loads the whole history again for %s', async (frame) => {
+      store.changeFrame(frame);
+      await settle();
+      trade('AAPL', 274, 15);
+      expect(await requestsDuring(() => store.refresh())).toEqual([YEAR]);
+      expect(store.quote()!.price).toBe(274);
+    });
+
+    it('takes the headline from the same answer as the chart', async () => {
+      store.changeFrame('1d');
+      await settle();
+      const day = barsAt([at('2026-12-23 15:58'), at('2026-12-23 15:59')], (i) => ({ close: 274 + i }));
+      server.chart(sampleQuote({ price: 275, session: OPEN, time: APPLE.time + 15 }), '1d', day);
+      expect(await requestsDuring(() => store.refresh())).toEqual([chartUrl('AAPL', '1d')]);
+      expect([store.quote()!.price, priceInChart()]).toEqual([275, 275]);
+    });
+
+    // Yahoo's answers for the same moment can be some seconds apart, and the server remembers old ones.
+    it.each([
+      [-8, 274],
+      [8, 275],
+      [300, 275],
+    ])('never contradicts its chart when the year is %d seconds newer', async (seconds, latest) => {
+      const publish = (price: number, seconds: number, ...rest: ['1d' | '1y', typeof day]) => {
+        const time = APPLE.time + seconds;
+        server.chart(sampleQuote({ symbol: 'MSFT', price, session: OPEN, time }), ...rest);
+      };
+      publish(274, 0, '1d', day);
+      publish(275, seconds, '1y', year);
+      const requests = await requestsDuring(() => store.lookUp('MSFT', '1d'));
+      const both = [chartUrl('MSFT', '1y'), chartUrl('MSFT', '1d')];
+      expect(requests).toEqual(expect.arrayContaining(both));
+      expect([store.quote()!.price, priceInChart()]).toEqual([latest, latest]);
+    });
+
+    it.each([
+      ['1y', '1d'],
+      ['1d', '1y'],
+      ['1d', '5d'],
+    ] as const)('never goes back to an older price, from %s to %s', async (frame, next) => {
+      const publish = (price: number, seconds: number, dataset: '1y' | '1d' | '5d') => {
+        const quote = sampleQuote({ price, session: OPEN, time: APPLE.time + seconds });
+        const times = dataset === '1y' ? [...year.time] : [...day.time];
+        server.chart(quote, dataset, barsAt(times, () => ({ close: price })));
+      };
+      store.changeFrame(next);
+      store.changeFrame(frame);
+      await settle();
+      publish(280, 15, frame);
+      await store.refresh();
+      expect(store.quote()!.price).toBe(280);
+      // This or the server only remembers a chart that is older than what is on the screen.
+      store.changeFrame(next);
+      expect(store.chart()!.lookup.frame).toBe(next);
+      expect([store.quote()!.price, priceInChart()]).toEqual([280, 280]);
+      expect(store.chart()!.data.bars.high.at(-1)).toBeGreaterThanOrEqual(280);
+      await settle();
+      expect([store.quote()!.price, priceInChart()]).toEqual([280, 280]);
+      // The next price does not have to be higher.
+      publish(260, 30, next);
+      await store.refresh();
+      expect([store.quote()!.price, priceInChart()]).toEqual([260, 260]);
+    });
+
+    it('ends a chart with the latest price, but does not change what is in memory', async () => {
+      store.changeFrame('1d');
+      await settle();
+      const { close, high, low } = store.chart()!.data.bars;
+      const before = [close, high, low].map((prices) => prices.at(-1));
+      for (const [price, seconds] of [[900, 15], [1, 30]]) {
+        store.changeFrame('1y');
+        trade('AAPL', price, seconds);
+        await store.refresh();
+        store.changeFrame('1d');
+        const { bars } = store.chart()!.data;
+        expect(bars.close.at(-1)).toBe(price);
+        expect((price === 1 ? bars.low : bars.high).at(-1)).toBe(price);
+      }
+      expect([close, high, low].map((prices) => prices.at(-1))).toEqual(before);
+    });
+
+    it('does not put the price of today into the chart of yesterday', async () => {
+      store.changeFrame('1d');
+      await settle();
+      const yesterday = priceInChart();
+      store.changeFrame('1y');
+      trade('AAPL', 290, 20 * 3_600);
+      await store.refresh();
+      // The browser still remembers the last day, and that ended with another price.
+      store.changeFrame('1d');
+      expect([store.quote()!.price, priceInChart()]).toEqual([290, yesterday]);
+    });
+
+    it('does not mix up the prices of two stocks', async () => {
+      trade('MSFT', 480, -3_600);
+      store.lookUp('MSFT');
+      await settle();
+      expect(store.quote()!.price).toBe(480);
+    });
+
+    it('keeps the official opening price, which the minutes of a day do not know', async () => {
+      const official = store.quote()!.open;
+      const minutes = { symbol: 'AAPL=X', price: 274, open: 270.12, session: OPEN };
+      const publish = (time: number) =>
+        server.answer(chartUrl('AAPL', '1d'), {
+          quote: sampleQuote({ ...minutes, time }),
+          bars: encodeBars(day, 60, 100),
+        });
+      publish(APPLE.time + 15);
+      store.changeFrame('1d');
+      await settle();
+      expect(store.quote()).toMatchObject({ price: 274, open: official, symbol: 'AAPL' });
+      // The next day has another one.
+      publish(APPLE.time + 20 * 3_600);
+      await store.refresh();
+      expect(store.quote()!.open).toBe(270.12);
+    });
+
+    it('shows a chart that was missing before', async () => {
+      server.fail(chartUrl('AAPL', '1d'));
+      store.changeFrame('1d');
+      await settle();
+      expect(store.chartError()?.code).toBe('upstream');
+      expect(await store.refresh()).toBe(false);
+      expect(store.chartError()?.code).toBe('upstream');
+      trade('AAPL', 274, 15);
+      expect(await store.refresh()).toBe(true);
+      expect(store.chartError()).toBeNull();
+      expect(store.chart()!.lookup.frame).toBe('1d');
+    });
+
+    it('changes nothing when there is nothing new', async () => {
+      const before = [store.quote(), store.chart(), store.details()];
+      expect(await store.refresh()).toBe(true);
+      await settle();
+      expect([store.quote(), store.chart(), store.details()]).toEqual(before);
+      expect(store.quote()).toBe(before[0]);
+      expect(store.chart()).toBe(before[1]);
+      expect(store.details()).toBe(before[2]);
+    });
+
+    it('keeps everything when that fails, and says so', async () => {
+      const before = [store.quote(), store.chart()];
+      server.fail(YEAR);
+      expect(await store.refresh()).toBe(false);
+      expect(store.error()).toBeNull();
+      expect(store.chartError()).toBeNull();
+      expect([store.quote(), store.chart()]).toEqual(before);
+    });
+
+    it('does not get in the way of the next stock', async () => {
+      trade('AAPL', 274, 15);
+      const release = server.hold(YEAR);
+      const isDone = store.refresh();
+      store.lookUp('MSFT');
+      release();
+      await isDone;
+      expect(store.quote()!.price).toBe(273.5);
+      await settle();
+      expect(shownSymbols()).toEqual({ asked: 'MSFT', quote: 'MSFT', chart: 'MSFT' });
+    });
+
+    it('has nothing to do on the start page, for an unknown symbol, or before the first answer', async () => {
+      const release = server.hold(chartUrl('GOOG', '1y'));
+      store.lookUp('GOOG');
+      expect(await requestsDuring(() => store.refresh())).toEqual([]);
+      release();
+      store.lookUp('NOPE');
+      await settle();
+      expect(await requestsDuring(() => store.refresh())).toEqual([]);
+      store.goHome();
+      expect(await requestsDuring(() => store.refresh())).toEqual([]);
+      expect(store.sessions()).toEqual([]);
+    });
+
+    it('brings key figures up to date once a minute', async () => {
+      server.stock(sampleQuote({ session: OPEN }), sampleDetails({ bid: 280 }));
+      expect(await requestsDuring(() => store.refresh())).not.toContain('/api/details/AAPL');
+      pass(61);
+      expect(await requestsDuring(() => store.refresh())).toContain('/api/details/AAPL');
+      expect(store.details()).toMatchObject({ state: 'ready', value: { bid: 280 } });
+    });
+
+    it('includes the stocks that are compared, but not those of closed exchanges', async () => {
+      const closed = { start: OPEN.start - 86_400, end: OPEN.start - 60_000 };
+      server.stock(sampleQuote({ symbol: 'GOOG', session: closed }));
+      store.compareWith('MSFT');
+      store.compareWith('GOOG');
+      await settle();
+      // Without new bars of the first stock, there is nothing to compare with.
+      expect(store.sessions()).toEqual([OPEN]);
+      const before = store.chart()!.data.compared[0].close!.at(-1);
+
+      const bars = barsAt(weekdays('2025-12-23', '2026-12-23'), (i) => ({ close: 200 + i }));
+      server.chart(sampleQuote({ symbol: 'MSFT', session: OPEN, time: APPLE.time + 15 }), '1y', bars);
+      const requests = await requestsDuring(() => store.refresh());
+      expect(requests).toEqual([YEAR, chartUrl('MSFT', '1y')]);
+      expect(store.chart()!.data.compared[0].close!.at(-1)).toBe(before! + 100);
+    });
+
+    it('looks at everything now and then, because a new day may have begun', async () => {
+      store.compareWith('MSFT');
+      await settle();
+      pass(24 * 3_600);
+      expect(await requestsDuring(() => store.refresh())).toEqual([]);
+      const requests = await requestsDuring(() => store.refresh({ withClosed: true }));
+      expect(requests).toEqual(expect.arrayContaining([YEAR, chartUrl('MSFT', '1y')]));
+    });
+  });
+
   it('reserves room for the rest of a running day', async () => {
     const start = Date.now() / 1000 - 3_600;
     const quote = { ...APPLE, session: { start, end: start + 390 * 60 } };
     server.chart(quote, '1y', barsAt(weekdays('2025-12-23', '2026-12-23')));
+    server.chart(quote, '1d', barsAt(tradingMinutes(['2026-12-23'], 5)));
     store.lookUp('AAPL', '1d');
     await settle();
     const { data, view } = store.chart()!;

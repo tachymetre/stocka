@@ -6,6 +6,7 @@ import {
 } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { App } from './app/app';
+import { LivePrices } from './app/data/live-prices';
 import { QuoteStore } from './app/data/quote-store';
 
 const searchField = () => document.querySelector<HTMLInputElement>('#symbol');
@@ -23,6 +24,7 @@ bootstrapApplication(App, {
       const store = inject(QuoteStore);
       // The first lookup started when the page was opened.
       store.openLocation(0);
+      inject(LivePrices).start();
       const app = inject(ApplicationRef);
       window.addEventListener('popstate', () => {
         store.openLocation();

@@ -11,6 +11,7 @@ const QUOTE = {
   decimals: 2,
   price: 12.5,
   previousClose: 12.25,
+  session: { start: 1_000, end: 2_000 },
 } as Quote;
 
 /** The tiny chart for these closing prices, one per day. */
@@ -31,6 +32,7 @@ describe('toOverview', () => {
       decimals: 2,
       price: 12.5,
       previousClose: 12.25,
+      session: { start: 1_000, end: 2_000 },
       trend: [],
     });
   });

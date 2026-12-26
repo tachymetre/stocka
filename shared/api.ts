@@ -45,6 +45,7 @@ export interface Overview {
   readonly decimals: number;
   readonly price: number;
   readonly previousClose: number | null;
+  readonly session: Quote['session'];
   /** Prices of the past year, from 0 for the lowest to 100 for the highest. */
   readonly trend: readonly number[];
 }
