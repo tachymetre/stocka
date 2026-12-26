@@ -265,38 +265,36 @@ export class Stocka {
   }
 
   /**
-   * Where the marks of dividends and splits are on the page, from left to right, give or take some
-   * pixels. In light mode, nothing else that small between the axes is dark and has no colour.
+   * Where the marks of dividends and splits are on the page, from left to right. In the row between
+   * the prices and the volume, they are everything that is not background. Their colours do not
+   * matter, because some machines smooth the edges of letters with all colours of the rainbow.
    */
   async marks(): Promise<{ x: number; y: number }[]> {
     const box = (await this.chart.boundingBox())!;
     const marks = await this.chart.locator('canvas').first().evaluate((element) => {
       const canvas = element as HTMLCanvasElement;
       const ratio = canvas.width / canvas.clientWidth;
-      const [width, height] = [canvas.width - Math.round(70 * ratio), canvas.height - Math.round(30 * ratio)];
-      const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d')!;
-      copy.drawImage(canvas, 0, 0);
-      const { data } = copy.getImageData(0, 0, width, height);
-      const found: { left: number; right: number; top: number; bottom: number }[] = [];
+      // The dates have 26 pixels, and the volume has 17% of what is above them.
+      const bottom = canvas.clientHeight - 26;
+      const middle = bottom - Math.round(bottom * 0.17) - 12;
+      const [width, height] = [canvas.width - Math.round(70 * ratio), Math.round(18 * ratio)];
+      const row = new OffscreenCanvas(width, height).getContext('2d')!;
+      row.drawImage(canvas, 0, Math.round(-(middle - 9) * ratio));
+      const { data } = row.getImageData(0, 0, width, height);
+      const isBackground = (i: number) =>
+        [0xff, 0xe7].some((shade) => [0, 1, 2].every((k) => Math.abs(data[i + k] - shade) < 3));
+
+      const found: { left: number; right: number }[] = [];
       for (let x = 0; x < width; x++) {
-        for (let y = 0; y < height; y++) {
-          const [red, green, blue] = data.subarray(4 * (y * width + x));
-          if (red > 0x70 || red !== green || green !== blue) continue;
-          let mark = found[found.length - 1];
-          // There is a little room between a letter and the circle around it.
-          const isNew = !mark || x - mark.right > 5 * ratio;
-          if (isNew) found.push((mark = { left: x, right: x, top: y, bottom: y }));
-          mark.right = x;
-          mark.top = Math.min(mark.top, y);
-          mark.bottom = Math.max(mark.bottom, y);
-        }
+        let isEmpty = true;
+        for (let y = 0; y < height; y++) isEmpty &&= isBackground(4 * (y * width + x));
+        if (isEmpty) continue;
+        const last = found[found.length - 1];
+        // There can be a little room between a letter and the circle around it.
+        if (last && x - last.right <= 3 * ratio) last.right = x;
+        else found.push({ left: x, right: x });
       }
-      return found
-        .filter(({ top, bottom }) => bottom - top > 5 * ratio)
-        .map(({ left, right, top, bottom }) => ({
-          x: (left + right + 1) / 2 / ratio,
-          y: (top + bottom + 1) / 2 / ratio,
-        }));
+      return found.map(({ left, right }) => ({ x: (left + right + 1) / 2 / ratio, y: middle }));
     });
     return marks.map(({ x, y }) => ({ x: box.x + x, y: box.y + y }));
   }
