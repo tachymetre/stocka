@@ -1,6 +1,6 @@
 import { Injector, Service, afterNextRender, computed, inject, signal } from '@angular/core';
 import { SYMBOL_PATTERN, normalizeSymbol } from '../../../shared/api';
-import type { Quote, QuoteDetails, SearchMatch } from '../../../shared/api';
+import type { Dataset, Quote, QuoteDetails, SearchMatch } from '../../../shared/api';
 import { appendBars } from '../../../shared/bars';
 import type { Bars, ClockOffsets } from '../../../shared/bars';
 import type { ChartData } from '../chart/chart-data';
@@ -18,6 +18,7 @@ import { lookupUrl, readCompared, readLookup } from './lookup';
 import type { Lookup } from './lookup';
 import { MarketApi, MarketError } from './market-api';
 import type { Chart } from './market-api';
+import { tradedNow } from './trading-hours';
 
 /** The chart on screen. */
 export interface ShownChart {
@@ -54,6 +55,7 @@ export class QuoteStore {
 
   readonly #lookup = signal<Lookup | null>(null);
   readonly #quote = signal<Quote | null>(null);
+  readonly #askedQuote = signal<Quote | null>(null);
   readonly #chart = signal<ShownChart | null>(null);
   readonly #details = signal<Details>(LOADING);
   readonly #error = signal<MarketError | null>(null);
@@ -68,6 +70,8 @@ export class QuoteStore {
   /** What was asked for. The rest may still belong to the lookup before. */
   readonly lookup = this.#lookup.asReadonly();
   readonly quote = this.#quote.asReadonly();
+  /** The same as it was when someone asked for it. It does not follow the market. */
+  readonly askedQuote = this.#askedQuote.asReadonly();
   readonly chart = computed(() => {
     const chart = this.#chart();
     if (!chart || this.comparison.symbols().length === 0) return chart;
@@ -84,6 +88,15 @@ export class QuoteStore {
   readonly alternatives = this.#alternatives.asReadonly();
   /** Milliseconds from the last lookup until its chart was drawn. */
   readonly answeredIn = this.#answeredIn.asReadonly();
+
+  /**
+   * When there can be something new. Other stocks in the chart do not count: they are compared at
+   * the times of the first one, so without a new bar of that one, there is nothing to see.
+   */
+  readonly sessions = computed(() => {
+    const quote = this.#quote();
+    return quote ? [quote.session] : [];
+  });
 
   readonly isLoading = computed(() => {
     const lookup = this.#lookup();
@@ -148,6 +161,35 @@ export class QuoteStore {
     if (lookup) this.lookUp(lookup.symbol, frame);
   }
 
+  /**
+   * Asks for news about everything on the page that is traded right now, or about everything, and
+   * changes nothing else. Returns false when that fails.
+   */
+  async refresh({ withClosed = false } = {}): Promise<boolean> {
+    const lookup = this.#lookup();
+    const quote = this.#quote();
+    if (!lookup || !quote || this.isLoading()) return true;
+    const { symbol, frame } = lookup;
+    const dataset = newestBars(frame);
+    const symbols = [symbol, ...this.comparison.symbols()];
+    const sessionOf = (each: string) =>
+      each === symbol ? quote.session : this.comparison.sessionOf(each, dataset);
+    const asked = withClosed ? symbols : tradedNow(symbols, sessionOf, Date.now() / 1000);
+    if (asked.length === 0) return true;
+
+    void this.#refreshDetails(lookup);
+    const answers = await Promise.allSettled(
+      asked.map((each) => this.#api.refreshChart(each, dataset)),
+    );
+    // One step for all of them, so that the chart is only drawn once.
+    if (this.#lookup() === lookup) {
+      if (this.#api.peekChart(symbol, datasetFor(frame))) this.#chartError.set(null);
+      this.comparison.update();
+      this.#present(lookup, 0);
+    }
+    return answers.every(({ status }) => status === 'fulfilled');
+  }
+
   retry(): void {
     const lookup = this.#lookup();
     if (lookup) void this.#show({ ...lookup });
@@ -196,10 +238,16 @@ export class QuoteStore {
       return;
     }
 
+    const present = () => {
+      const isShown = this.#present(lookup, startedAt);
+      if (isShown) this.#askedQuote.set(this.#quote());
+      return isShown;
+    };
+
     // Not needed for the first picture, but it should not have to wait for it either.
     const details = this.#api.details(symbol);
     details.catch(() => {});
-    let isShown = this.#present(lookup, startedAt);
+    let isShown = present();
     if (isShown) void this.#showDetails(symbol, details);
 
     const dataset = datasetFor(frame);
@@ -219,13 +267,13 @@ export class QuoteStore {
       this.#chartError.set(wanted.reason);
     }
     const wasShown = isShown;
-    isShown = this.#present(lookup, startedAt);
+    isShown = present();
     if (isShown && !wasShown) void this.#showDetails(symbol, details);
 
     if (isDaily(frame) && !this.#api.peekChart(symbol, 'max') && !this.#chartError()) {
       // The rest of the history, for zooming out. The chart is fine without it.
       await this.#api.chart(symbol, 'max').catch(() => {});
-      if (this.#lookup() === lookup) this.#present(lookup, startedAt);
+      if (this.#lookup() === lookup) present();
     }
   }
 
@@ -240,18 +288,20 @@ export class QuoteStore {
     // Never mix two stocks: the headline waits for the chart, unless there will not be one.
     if (!recent || !(isComplete || this.#chartError())) return false;
 
-    this.#quote.set(recent.quote);
-    if (!isComplete) {
-      this.#chart.set(null);
-      return true;
-    }
-
     const sources = [recent, own, full].filter((source) => source !== undefined);
     const shown = this.#chart();
     const isUpdate = shown?.lookup === lookup;
     if (isUpdate && sameItems(shown.sources, sources)) return true;
-    const bars = own?.bars ?? (full ? appendBars(full.bars, recent.bars) : recent.bars);
-    const data = toChartData(frame, bars, recent.quote);
+
+    const quote = latestQuote(recent.quote, own?.quote, this.#quote());
+    this.#quote.set(quote);
+    if (!isComplete) {
+      this.#chart.set(null);
+      return true;
+    }
+    const all = own?.bars ?? (full ? appendBars(full.bars, recent.bars) : recent.bars);
+    const isBehind = quote.time > (own ?? recent).quote.time;
+    const data = toChartData(frame, isBehind ? endWith(quote, all) : all, quote);
     const view = viewportFor(frame, data.time);
     this.#chart.set({ lookup, data, view, sources, offsets: own?.offsets });
     if (!isUpdate) this.#measure(startedAt);
@@ -267,6 +317,13 @@ export class QuoteStore {
       () => (known ? ({ state: 'ready', value: known } as const) : ({ state: 'failed' } as const)),
     );
     if (this.#awaited === request) this.#details.set(details);
+  }
+
+  async #refreshDetails(lookup: Lookup): Promise<void> {
+    const known = this.#api.peekDetails(lookup.symbol);
+    if (this.#details().state !== 'ready' || !known) return;
+    const value = await this.#api.refreshDetails(lookup.symbol).catch(() => known);
+    if (this.#lookup() === lookup && value !== known) this.#details.set({ state: 'ready', value });
   }
 
   #fail(lookup: Lookup, error: MarketError): void {
@@ -293,6 +350,7 @@ export class QuoteStore {
 
   #clear(): void {
     this.#quote.set(null);
+    this.#askedQuote.set(null);
     this.#chart.set(null);
     this.#awaited = null;
     this.#details.set(LOADING);
@@ -314,6 +372,41 @@ export class QuoteStore {
       { injector: this.#injector },
     );
   }
+}
+
+/** The bars that change while a market is open. The rest of the history stays as it is. */
+function newestBars(frame: TimeFrame): Dataset {
+  return isDaily(frame) ? '1y' : datasetFor(frame);
+}
+
+/**
+ * What the browser and the server remember can be older than what is on the screen already, and
+ * even two answers from the same moment can be some seconds apart. But a price never goes back.
+ */
+function latestQuote(ofYear: Quote, ofDay: Quote | undefined, shown: Quote | null): Quote {
+  let latest = ofYear;
+  if (ofDay && ofDay.time >= latest.time) {
+    // Only the days know the official opening price.
+    const open = isSameDay(ofDay.time, ofYear.time) ? ofYear.open : ofDay.open;
+    latest = { ...ofDay, symbol: ofYear.symbol, open };
+  }
+  return shown?.symbol === latest.symbol && shown.time > latest.time ? shown : latest;
+}
+
+/** Lets a chart of the same day end with the price in the headline, so that they always agree. */
+function endWith({ price, time }: Quote, bars: Bars): Bars {
+  const last = bars.time.length - 1;
+  if (last < 0 || !isSameDay(bars.time[last], time)) return bars;
+  // What is in memory stays as it came.
+  const [high, low, close] = [bars.high.slice(), bars.low.slice(), bars.close.slice()];
+  high[last] = Math.max(high[last], price);
+  low[last] = Math.min(low[last], price);
+  close[last] = price;
+  return { ...bars, high, low, close };
+}
+
+function isSameDay(a: number, b: number): boolean {
+  return Math.floor(a / DAY) === Math.floor(b / DAY);
 }
 
 function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {

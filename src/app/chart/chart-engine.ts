@@ -119,7 +119,7 @@ export class ChartEngine implements GestureTarget {
   }
 
   /**
-   * Shows more bars of the same history, without moving what is on screen. Only a
+   * Shows other bars of the same history, without moving what is on screen. Only a
    * chart that ends at the newest bar moves on to the new newest one.
    */
   update(data: ChartData): void {
@@ -128,15 +128,20 @@ export class ChartEngine implements GestureTarget {
       this.setData(data, { from: 0, to: data.time.length });
       return;
     }
-    const added = firstBarAt(data.time, before.time[0]);
+    // Older bars can appear, and a chart of some days loses the first when a new one begins.
+    const moved = firstBarAt(data.time, before.time[0]) - firstBarAt(before.time, data.time[0]);
     const follow = ({ from, to }: Viewport) => {
-      const shift = to >= before.time.length ? data.time.length - to : added;
+      const shift = to >= before.time.length ? data.time.length - to : moved;
       return fitViewport(from + shift, to + shift, data.time.length);
     };
     this.#home = follow(this.#home);
-    if (this.#cursor) this.#cursor = { ...this.#cursor, index: this.#cursor.index + added };
+    const cursor = this.#cursor;
+    if (cursor) {
+      const index = Math.min(cursor.index + moved, data.bars.close.length - 1);
+      this.#cursor = index < 0 ? null : { ...cursor, index };
+    }
     this.#replaceData(data, follow(this.#view));
-    if (this.#cursor) this.#events.cursorChanged(this.#cursor.index);
+    if (cursor) this.#events.cursorChanged(this.#cursor?.index ?? null);
   }
 
   setStyle(style: ChartStyle): void {

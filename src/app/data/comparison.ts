@@ -1,5 +1,5 @@
 import { computed, signal } from '@angular/core';
-import type { Dataset } from '../../../shared/api';
+import type { Dataset, Quote } from '../../../shared/api';
 import { firstBarAt, toRealTime } from '../../../shared/bars';
 import type { ClockOffsets } from '../../../shared/bars';
 import { pricesAt } from '../chart/alignment';
@@ -80,6 +80,17 @@ export class Comparison {
     this.#lookup = lookup;
     this.#problems.set(new Map());
     for (const symbol of this.symbols()) void this.#load(symbol, lookup);
+  }
+
+  /** There are new prices in the memory of `MarketApi`. */
+  update(): void {
+    if (this.#stocks().length > 0) this.#answers.update((count) => count + 1);
+  }
+
+  /** The trading hours of a stock, once they are known. */
+  sessionOf(symbol: string, dataset: Dataset): Quote['session'] {
+    this.#answers();
+    return this.#api.peekChart(symbol, dataset)?.quote.session ?? null;
   }
 
   /** The lines to draw into a chart. Each has a price for every bar of that chart. */

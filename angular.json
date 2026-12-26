@@ -27,8 +27,8 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "212kB",
-                  "maximumError": "222kB"
+                  "maximumWarning": "220kB",
+                  "maximumError": "230kB"
                 }
               ],
               "outputHashing": "all"

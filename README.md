@@ -56,6 +56,8 @@ npm run serve
 - **Watchlist** on the start page: each stock with its price, the change of the day and a tiny chart
   of the past year. The button "Watch" on the page of a stock adds it. The list is saved in the
   browser, so it needs no account.
+- **Live prices.** While a market is open, the watchlist, the headline and the chart follow it on
+  their own. The button "Live" pauses that.
 - **Eight time frames** from one day to the full history, as a line or as candles.
 - **Compare** up to four stocks in one chart, in percent and across time zones.
 - **Linear or logarithmic scale.** On the second one, the same height is always the same change in
@@ -71,7 +73,7 @@ npm run serve
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/watchlist-dark.webp">
-  <img src="docs/watchlist-light.webp" width="750" alt="The start page with a watchlist: nine stocks, funds, indices and currencies, each with a tiny chart of the past year, its price and the change of the day">
+  <img src="docs/watchlist-light.webp" width="750" alt="The start page with a watchlist: nine stocks, funds, indices and currencies, each with a tiny chart of the past year, its price and the change of the day. The price of Bitcoin has a green background, because it has just gone up">
 </picture>
 
 <picture>
@@ -98,8 +100,8 @@ Compared with the version before the rewrite, which drew SVG charts with D3 and 
 |                                                     | Before  | After   |
 | --------------------------------------------------- | ------- | ------- |
 | Start page on a slow phone, until it can be read    | 1160 ms | 280 ms  |
-| Download for the start page                         | 125 KB  | 70 KB   |
-| JavaScript and CSS after unpacking                  | 522 KB  | 210 KB  |
+| Download for the start page                         | 125 KB  | 72 KB   |
+| JavaScript and CSS after unpacking                  | 522 KB  | 216 KB  |
 | Show the full history (46 years, 12,000 days)       | 204 ms  | 20 ms   |
 | One step of zooming in the full history             | 52 ms   | 1.8 ms  |
 
@@ -123,9 +125,9 @@ medians of 5 to 7 runs. "Slow phone" is Chrome's throttling to 1.6 Mbit/s with 1
 four times slower processor. The time is that of the largest contentful paint. "Show the full
 history" is the time from the click until the next frame is painted. For the old version, with
 11,600 days, it includes reading the prepared answer. A step of zooming counts script, style and
-layout. Lighthouse 13.9 ran with its default settings. The old version had no server of its own and
-was served with gzip; with Brotli, which the new server uses, its download would have been about
-106 KB.
+layout, and so does a new price. Lighthouse 13.9 ran with its default settings. The old version had
+no server of its own and was served with gzip; with Brotli, which the new server uses, its download
+would have been about 106 KB.
 
 With the real Yahoo, 12 and 8 different stocks were typed, one letter every 130 ms. The times are
 medians, from pressing Enter until the chart was painted. Yahoo itself took 60 to 140 ms for a year
@@ -174,7 +176,16 @@ the browser as well: both averages and the RSI of 46 years take 0.3 ms.
 once, and refresh it in the background. When ten people ask for the same stock at the same time,
 Yahoo is asked once. A remembered answer leaves the server in less than half a millisecond.
 
-**No library without a reason.** The whole application is 63 KB compressed. These are the things it
+**Live prices stay out of the way.** One second after it has opened, and then every 15 seconds, a
+page asks for news about what it shows and what is traded right now: 2 to 3 KB for a stock, 2 KB for
+the six examples of the watchlist, and nothing at all when no price has changed. Long lists ask less
+often, pages in the background not at all, and after an error the pauses get longer. A page that
+stays open overnight is live again in the morning. A new price takes the browser 7 ms, even with the
+full histories of four stocks in the chart, so it is there within one frame. Nothing else moves:
+whoever has zoomed in, scrolled down the table or is dragging the chart right now stays where they
+are. Everybody who looks at the same stock shares one answer from Yahoo.
+
+**No library without a reason.** The whole application is 65 KB compressed. These are the things it
 does without, and what each of them added in an experiment (compressed):
 
 | Left out                    | Would have added | Instead                                       |
@@ -197,7 +208,7 @@ server/        Node server: API, cache, compression, static files
 shared/        what both sides agree on: the API and the compact price format
 src/app/
   chart/         the canvas chart engine and its Angular component
-  data/          requests, memory, and the stores behind the page and the watchlist
+  data/          requests, memory, live prices, and the stores behind the page and the watchlist
   quote/         headline, key figures, price history
   search/        search box and links
 testing/       a simulated Yahoo for tests and for working offline
@@ -222,7 +233,7 @@ price below zero, like that of oil in April 2020, has no logarithm. The chart sh
 
 ## Tests
 
-`npm test` runs more than 700 tests in about ten seconds:
+`npm test` runs 800 tests in about ten seconds:
 
 - **Unit tests** for all calculations. Some of them do not check examples but rules, with a hundred
   or more random cases each: zooming never leaves the data, decoding returns what was encoded,
@@ -233,10 +244,11 @@ price below zero, like that of oil in April 2020, has no logarithm. The chart sh
   misbehaves: it hangs, breaks off in the middle of an answer, limits requests, sends HTML instead
   of data, and lets sessions expire.
 
-`npm run e2e` runs more than 200 tests in about two minutes, against the production build in a real
-browser. The first time, get that browser with `npx playwright install chromium`. The main flows were
-also compared in Firefox 162 and WebKitGTK 2.52, which shares its engine with Safari: every value on
-the page was the same.
+`npm run e2e` runs 250 tests in about two minutes, against the production build in a real browser.
+The first time, get that browser with `npx playwright install chromium`. For the live prices, the
+tests set the clock of the page to the trading hours of New York. The main flows were also compared
+in Firefox 162 and WebKitGTK 2.52, which shares its engine with Safari: every value on the page was
+the same.
 
 GitHub runs all of these tests for every pull request and every change of `master`, see
 [test.yml](.github/workflows/test.yml).
@@ -246,6 +258,7 @@ GitHub runs all of these tests for every pull request and every change of `maste
 | [smoke](e2e/smoke.spec.ts)                               | Every example opens, nothing is loaded from elsewhere, readable without scripts   |
 | [lookup](e2e/lookup.spec.ts)                             | The way from a ticker to all its figures, suggestions, links, history             |
 | [watchlist](e2e/watchlist.spec.ts)                       | The same numbers as on the pages of the stocks, other tabs, slow stocks           |
+| [live](e2e/live.spec.ts)                                 | Prices that follow the market: nothing jumps, pausing, outages, the closing bell  |
 | [chart](e2e/chart.spec.ts)                               | Time frames, every way to zoom and move, values, candles, both scales, dark mode  |
 | [compare](e2e/compare.spec.ts)                           | Several stocks in one chart: the same numbers as on their own pages, time zones   |
 | [indicators](e2e/indicators.spec.ts)                     | Averages and RSI, calculated again from the raw prices, and their menu            |

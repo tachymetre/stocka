@@ -523,8 +523,58 @@ app-key-stats dd,
   margin-bottom: 8px;
 }
 
-.section-head button {
+.section-head > button {
   margin-left: auto;
+}
+
+/* As high as the line of text that it is a part of. */
+app-live-button button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.5rem;
+  padding: 0 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.875rem;
+  line-height: 1;
+  vertical-align: top;
+}
+
+app-live-button button[aria-pressed='true'] {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* A dot that is only filled while the prices move. */
+app-live-button button::before {
+  width: 0.5rem;
+  height: 0.5rem;
+  border: 0.125rem solid var(--muted);
+  border-radius: 50%;
+  content: '';
+}
+
+app-live-button button[aria-pressed='true']::before {
+  border-color: var(--up);
+  background: var(--up);
+}
+
+/* Lights up behind a price that has changed. Only its opacity moves, so nothing is drawn again. */
+.flash {
+  position: relative;
+  isolation: isolate;
+}
+
+.flash::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0 -3px;
+  border-radius: 4px;
+  background: var(--flash);
+  opacity: 0;
+  content: '';
 }
 
 .notice {
@@ -903,8 +953,10 @@ app-key-stats dd {
     padding-block: 8px;
   }
 
+  /* As high as a line of text, also before there is any. */
   .watchlist .price,
   .watchlist .change {
+    min-height: 1.5rem;
     text-align: left;
     white-space: normal;
   }

@@ -39,6 +39,8 @@ export function describeProblem(code: MarketError['code']): Problem {
 interface Answer {
   readonly ok: boolean;
   readonly text: string;
+  /** Stays the same as long as the content does. */
+  readonly etag?: string | null;
 }
 
 declare global {
@@ -60,9 +62,12 @@ const FRESH_MS = 30_000;
 /** A full history takes about half a megabyte once it is decoded. */
 const MAX_ENTRIES = 60;
 const TIMEOUT_MS = 20_000;
+/** Key figures change less often than prices, and are more work for Yahoo. */
+const DETAILS_MS = 60_000;
 
 interface Entry {
   readonly value: unknown;
+  readonly etag?: string | null;
   /** By `Date`, because `performance.now()` stands still while a computer sleeps. */
   readonly receivedAt: number;
 }
@@ -73,6 +78,9 @@ interface Entry {
  * `peek` methods answer immediately with whatever is in memory, however old. The
  * others return a promise for data that is at most half a minute old. Requests
  * for the same thing share one trip, so prefetching never costs a second one.
+ *
+ * `refresh` methods always ask for news. They return the same object as before
+ * when there are none.
  */
 @Service()
 export class MarketApi {
@@ -96,12 +104,20 @@ export class MarketApi {
     return this.#load(chartUrl(symbol, dataset), toChart);
   }
 
+  refreshChart(symbol: string, dataset: Dataset): Promise<Chart> {
+    return this.#request(chartUrl(symbol, dataset), toChart, true);
+  }
+
   peekChart(symbol: string, dataset: Dataset): Chart | undefined {
     return this.#peek(chartUrl(symbol, dataset));
   }
 
   details(symbol: string): Promise<QuoteDetails> {
     return this.#load(detailsUrl(symbol));
+  }
+
+  refreshDetails(symbol: string): Promise<QuoteDetails> {
+    return this.#load(detailsUrl(symbol), undefined, { isLive: true, freshMs: DETAILS_MS });
   }
 
   peekDetails(symbol: string): QuoteDetails | undefined {
@@ -117,10 +133,13 @@ export class MarketApi {
   }
 
   /** Hands on a line for each of these stocks, as soon as it is there. */
-  async overviews(symbols: readonly string[], onLine: (line: OverviewLine) => void): Promise<void> {
+  async overviews(
+    symbols: readonly string[],
+    onLine: (line: OverviewLine) => void,
+    { isLive = false } = {},
+  ): Promise<void> {
     const url = `/api/overview?symbols=${encodeURIComponent(symbols.join(','))}`;
-    const signal = AbortSignal.timeout(TIMEOUT_MS);
-    const { ok, body } = await (takeEarlyList(url) ?? fetch(url, { signal }));
+    const { ok, body } = await (takeEarlyList(url) ?? send(url, isLive));
     if (ok && body) await readLines(body, (line) => onLine(JSON.parse(line)));
   }
 
@@ -137,16 +156,28 @@ export class MarketApi {
   #load<Received, T = Received>(
     url: string,
     parse = (body: Received) => body as unknown as T,
+    { isLive = false, freshMs = FRESH_MS } = {},
   ): Promise<T> {
     const known = this.#entries.get(url);
-    if (known && Date.now() - known.receivedAt < FRESH_MS) {
+    if (known && Date.now() - known.receivedAt < freshMs) {
       return Promise.resolve(known.value as T);
     }
+    return this.#request(url, parse, isLive);
+  }
+
+  #request<Received, T>(
+    url: string,
+    parse: (body: Received) => T,
+    isLive: boolean,
+  ): Promise<T> {
     let pending = this.#pending.get(url);
     if (!pending) {
-      pending = request(url, parse)
-        .then((value) => {
-          this.#remember(url, value);
+      pending = receive(url, isLive)
+        .then((answer) => {
+          const known = this.#entries.get(url);
+          const isSame = !!answer.etag && answer.etag === known?.etag;
+          const value = isSame ? known.value : read(answer, parse);
+          this.#remember(url, value, answer.etag);
           return value;
         })
         .finally(() => this.#pending.delete(url));
@@ -155,10 +186,10 @@ export class MarketApi {
     return pending as Promise<T>;
   }
 
-  #remember(url: string, value: unknown): void {
+  #remember(url: string, value: unknown, etag?: string | null): void {
     // A map keeps insertion order, so the first key is the oldest entry.
     this.#entries.delete(url);
-    this.#entries.set(url, { value, receivedAt: Date.now() });
+    this.#entries.set(url, { value, etag, receivedAt: Date.now() });
     if (this.#entries.size > MAX_ENTRIES) {
       this.#entries.delete(this.#entries.keys().next().value!);
     }
@@ -181,21 +212,27 @@ function toChart({ quote, bars, offsets }: ChartResponse): Chart {
   return { quote, bars: decodeBars(bars), offsets };
 }
 
-async function request<Received, T>(url: string, parse: (body: Received) => T): Promise<T> {
-  let answer: Answer;
+async function receive(url: string, isLive: boolean): Promise<Answer> {
   try {
-    answer = await (takeEarlyAnswer(url) ?? ask(url));
+    return await (takeEarlyAnswer(url) ?? ask(url, isLive));
   } catch (error) {
     throw error instanceof DOMException && error.name === 'TimeoutError'
       ? new MarketError('timeout', 'The server took too long to answer.')
       : new MarketError('offline', 'The server cannot be reached.');
   }
-  return read(answer, parse);
 }
 
-async function ask(url: string): Promise<Answer> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-  return { ok: response.ok, text: await response.text() };
+async function ask(url: string, isLive: boolean): Promise<Answer> {
+  const response = await send(url, isLive);
+  return { ok: response.ok, text: await response.text(), etag: response.headers.get('etag') };
+}
+
+function send(url: string, isLive: boolean): Promise<Response> {
+  return fetch(url, {
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    // The server understands this as "wait for news", and the browser only gets what is new.
+    cache: isLive ? 'no-cache' : 'default',
+  });
 }
 
 function read<Received, T>({ ok, text }: Answer, parse: (body: Received) => T): T {

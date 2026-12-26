@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './stocka';
+import { TRADING, expect, test } from './stocka';
 
 /**
  * In this browser, someone has set the font size to 32 pixels, twice the usual size. That is not
@@ -79,22 +79,36 @@ function problemsOf(page: Page, part = 'body'): Promise<string[]> {
   );
 }
 
-for (const [name, path, last] of [
+for (const [name, path, last, time] of [
   ['the start page', '/', '88,012.40'],
+  ['the start page in an open market', '/', '88,012.40', TRADING],
   ['the page of a stock', '/?symbol=AAPL', '4.012T'],
+  ['the page of a stock in an open market', '/?symbol=AAPL', '4.012T', TRADING],
   ['a comparison', '/?symbol=AAPL&compare=MSFT+GOOG+SPY', '4.012T'],
   ['an unknown symbol', '/?symbol=ZZZZ', 'Nothing found for ZZZZ'],
 ] as const) {
   for (const width of [1280, 768, 390]) {
     test(`${name} has room for large text on ${width} pixels`, async ({ page, stocka }) => {
       await page.setViewportSize({ width, height: 900 });
+      if (time) await stocka.setClock(time);
       await stocka.open(path);
       await expect(page.getByText(last)).toBeVisible();
       await page.waitForLoadState('networkidle');
+      await expect(stocka.live).toHaveCount(time ? 1 : 0);
       expect(await problemsOf(page)).toEqual([]);
     });
   }
 }
+
+test('the watchlist does not grow when its prices arrive', async ({ page, stocka }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const release = await stocka.hold('**/api/overview?*');
+  await stocka.open();
+  const before = await stocka.watched.last().boundingBox();
+  release();
+  await expect(stocka.line('BTC-USD').locator('.change')).toHaveText(/%/);
+  expect(await stocka.watched.last().boundingBox()).toEqual(before);
+});
 
 for (const width of [1280, 390]) {
   test(`menus have room for large text on ${width} pixels`, async ({ page, stocka }) => {

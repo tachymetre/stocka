@@ -6,7 +6,7 @@ const MAX_POINTS = 60;
 
 /** Sums up a year of prices in a line of a list. */
 export function toOverview(symbol: string, { quote, bars }: ChartResponse): Overview {
-  const { currency, decimals, price, previousClose } = quote;
+  const { currency, decimals, price, previousClose, session } = quote;
   const { close } = decodeBars(bars);
   const step = Math.ceil(close.length / MAX_POINTS);
   // Counted from the end, so that the latest price is always one of them.
@@ -17,5 +17,5 @@ export function toOverview(symbol: string, { quote, bars }: ChartResponse): Over
   const trend = Array.from(points, (point) =>
     high > low ? Math.round(((point - low) / (high - low)) * 100) : 50,
   );
-  return { symbol, currency, decimals, price, previousClose, trend };
+  return { symbol, currency, decimals, price, previousClose, session, trend };
 }

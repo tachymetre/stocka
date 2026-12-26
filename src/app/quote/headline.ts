@@ -1,11 +1,14 @@
 import { Component, computed, inject, input } from '@angular/core';
 import type { Quote } from '../../../shared/api';
 import { WatchlistStore } from '../data/watchlist-store';
+import { LiveButton } from '../live-button';
+import { Flash } from '../shared/flash';
 import { changeArrow, formatDateTime, formatPercent, formatPrice } from '../shared/format';
 
 /** Name, price and today's change. Keeps its size while the first quote is on its way. */
 @Component({
   selector: 'app-headline',
+  imports: [Flash, LiveButton],
   template: `
     <div class="title">
       <h1>{{ quote()?.name ?? symbol() }}</h1>
@@ -24,7 +27,7 @@ import { changeArrow, formatDateTime, formatPercent, formatPrice } from '../shar
     <div class="price">
       @if (quote(); as quote) {
         <p>
-          <strong data-testid="price">{{ price() }}</strong>
+          <strong data-testid="price" [appFlash]="quote">{{ price() }}</strong>
           <span class="muted">{{ quote.currency }}</span>
           @if (change(); as change) {
             <span
@@ -36,7 +39,10 @@ import { changeArrow, formatDateTime, formatPercent, formatPrice } from '../shar
             </span>
           }
         </p>
-        <p class="muted">{{ asOf() }}</p>
+        <p class="muted">
+          <app-live-button>Market closed</app-live-button>
+          · {{ asOf() }}
+        </p>
       } @else {
         <p><strong class="muted">…</strong></p>
         <p class="muted">Loading prices</p>
@@ -72,10 +78,7 @@ export class Headline {
 
   protected readonly asOf = computed(() => {
     const quote = this.quote();
-    if (!quote) return '';
-    const now = Date.now() / 1000;
-    const isOpen = quote.session && now >= quote.session.start && now < quote.session.end;
-    return `${isOpen ? 'Market open' : 'Market closed'} · ${formatDateTime(quote.time)} ${quote.zone}`;
+    return quote && `${formatDateTime(quote.time)} ${quote.zone}`;
   });
 
   protected toggle(): void {
