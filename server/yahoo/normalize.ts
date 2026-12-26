@@ -1,4 +1,10 @@
-import type { ChartResponse, Quote, QuoteDetails, SearchMatch } from '../../shared/api.ts';
+import type {
+  ChartResponse,
+  Quote,
+  QuoteDetails,
+  SearchMatch,
+  StockEvents,
+} from '../../shared/api.ts';
 import { createBars, encodeBars } from '../../shared/bars.ts';
 import type { Bars, ClockOffsets } from '../../shared/bars.ts';
 import { ApiError } from '../errors.ts';
@@ -88,7 +94,8 @@ export function normalizeChart(raw: unknown): ChartResponse {
     session: session(meta),
   };
   const encoded = encodeBars(bars, step, 10 ** priceDecimals(bars, decimals));
-  return daily ? { quote, bars: encoded } : { quote, bars: encoded, offsets };
+  const events = readEvents(object(result['events']), offset);
+  return { quote, bars: encoded, ...(!daily && { offsets }), ...(events && { events }) };
 }
 
 /** Seconds per bar. '1m', '5m' and '1h' are intraday; '1d' and the coarser '1wk' and '1mo' are not. */
@@ -187,6 +194,47 @@ function readBars(
     volume: bars.volume.subarray(0, n),
   };
   return { bars: filled, offsets };
+}
+
+function readEvents(raw: Json, offset: (time: number) => number): StockEvents | undefined {
+  const read = <Value>(kind: string, toValue: (event: Json) => Value | null) =>
+    Object.values(object(raw[kind]))
+      .flatMap((entry): [day: number, value: Value][] => {
+        const event = object(entry);
+        const time = number(event['date']);
+        const value = toValue(event);
+        if (time === null || value === null) return [];
+        return [[Math.floor((time + offset(time)) / DAY), value]];
+      })
+      // Yahoo lists them by time, but those from before 1970 come last.
+      .sort(([a], [b]) => a - b);
+  const dividends = read('dividends', ({ amount }) => readAmount(number(amount)));
+  const splits = read('splits', ({ numerator, denominator }) =>
+    readRatio(number(numerator), number(denominator)),
+  );
+  return dividends.length + splits.length > 0 ? { dividends, splits } : undefined;
+}
+
+/** Five digits are enough for all that was ever paid out, and hide the noise of later splits. */
+function readAmount(amount: number | null): number | null {
+  if (amount === null || amount <= 0) return null;
+  return Number(amount.toPrecision(Math.max(5, Math.ceil(Math.log10(amount)))));
+}
+
+/** Yahoo also turns spin-offs into splits. A ratio of 1281:1000 is easier to read as 1.281:1. */
+function readRatio(numerator: number | null, denominator: number | null): string | null {
+  if (!numerator || !denominator || numerator < 0 || denominator < 0) return null;
+  const divisor = commonDivisor(numerator, denominator);
+  const [after, before] = [numerator / divisor, denominator / divisor];
+  const areShort = [after, before].every((count) => Number.isInteger(count) && count <= 100);
+  if (areShort) return after === before ? null : `${after}:${before}`;
+  const factor = Number((Math.max(after, before) / Math.min(after, before)).toPrecision(4));
+  if (factor === 1) return null;
+  return after > before ? `${factor}:1` : `1:${factor}`;
+}
+
+function commonDivisor(a: number, b: number): number {
+  return b === 0 ? a : commonDivisor(b, a % b);
 }
 
 /** Funds have a single price per day. It arrives in the evening, first only as the current price. */
