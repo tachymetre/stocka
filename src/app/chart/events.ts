@@ -62,6 +62,15 @@ export function describeEvent(
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** How many new shares there were for a single old one. */
+export function splitFactor(split: string): number {
+  const factors = split.split(', ').map((ratio) => {
+    const [after, before] = ratio.split(':').map(Number);
+    return after / before;
+  });
+  return factors.reduce((product, factor) => product * factor);
+}
+
 /** The closest event before a bar, or after it. */
 export function nextEvent(
   events: readonly BarEvent[],

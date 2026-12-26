@@ -1,11 +1,14 @@
 import type { ChartData, ChartStyle } from './chart-data';
+import type { BarEvent } from './events';
 import { startingPrice } from './summary';
 import type { Theme } from './theme';
 import { visibleBars } from './viewport';
 import type { Viewport } from './viewport';
 
-/** Heights in CSS pixels. The first one grows with the text. */
+/** Heights in CSS pixels. The first two grow with the text. */
 const TIME_AXIS_HEIGHT = 26;
+/** Dividends and splits get a row of their own, in addition to the gap that is there anyway. */
+const EVENT_HEIGHT = 14;
 const PANE_GAP = 10;
 /** The chart gets higher by this and the gap when it shows the relative strength. */
 const STRENGTH_HEIGHT = 84;
@@ -13,6 +16,8 @@ const STRENGTH_HEIGHT = 84;
 const VOLUME_SHARE = 0.17;
 /** Room above the highest and below the lowest price, as a share of the visible range. */
 const PRICE_MARGIN = 0.06;
+/** How close a pointer has to get to an event, in CSS pixels that grow with the text. */
+const REACH = 12;
 
 export interface SceneInput {
   readonly data: ChartData;
@@ -56,6 +61,8 @@ export interface Scene extends SceneInput {
   readonly plotWidth: number;
   readonly barWidth: number;
   readonly priceBottom: number;
+  /** The middle of the row with dividends and splits. Null when there never were any. */
+  readonly eventY: number | null;
   readonly volumeTop: number;
   readonly volumeBottom: number;
   /** The last pane. The time axis is below it. */
@@ -126,7 +133,9 @@ export function createScene(input: SceneInput): Scene {
   const volumeBottom = data.strength ? strengthTop - gap : strengthBottom;
   const volumeHeight = maxVolume > 0 ? Math.round(volumeBottom * VOLUME_SHARE) : 0;
   const volumeTop = volumeBottom - volumeHeight;
-  const priceBottom = volumeHeight > 0 ? volumeTop - gap : volumeBottom;
+  const hasEvents = data.events.length > 0;
+  const eventHeight = hasEvents ? 2 * Math.round((EVENT_HEIGHT * textRatio + gap) / 2) : 0;
+  const priceBottom = volumeTop - (eventHeight || (volumeHeight > 0 ? gap : 0));
   const plotWidth = width - axisWidth;
   return {
     ...input,
@@ -137,6 +146,7 @@ export function createScene(input: SceneInput): Scene {
     plotWidth,
     barWidth: plotWidth / (view.to - view.from),
     priceBottom,
+    eventY: hasEvents ? priceBottom + eventHeight / 2 : null,
     volumeTop,
     volumeBottom,
     strengthTop,
@@ -175,6 +185,21 @@ export function valueOf({ close, factor, shift }: PlotLine, index: number): numb
 /** Centre of a bar. */
 export function xOf(scene: Scene, index: number): number {
   return (index + 0.5 - scene.view.from) * scene.barWidth;
+}
+
+/** What someone points at in the row with dividends and splits, in device pixels. */
+export function eventAt(scene: Scene, x: number, y: number): BarEvent | null {
+  const { data, eventY, textRatio } = scene;
+  let reach = REACH * textRatio;
+  if (eventY === null || Math.abs(y - eventY) > reach) return null;
+  let closest: BarEvent | null = null;
+  for (const event of data.events) {
+    const distance = Math.abs(xOf(scene, event.index) - x);
+    if (distance > reach) continue;
+    closest = event;
+    reach = distance;
+  }
+  return closest;
 }
 
 export function yOf({ isLog, floor, low, top, pixelsPerUnit }: Scene, value: number): number {

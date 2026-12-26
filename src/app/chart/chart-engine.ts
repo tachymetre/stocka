@@ -1,13 +1,14 @@
 import { firstBarAt } from '../../../shared/bars';
 import { formatCompact, formatPrice } from '../shared/format';
 import type { ChartData, ChartStyle } from './chart-data';
+import { nextEvent } from './events';
 import { trackGestures } from './gestures';
 import type { GestureTarget, Point } from './gestures';
 import { WIDEST_PERCENT } from './labels';
 import { Navigator } from './navigator';
 import { drawCursor, drawPlot, setFont } from './painter';
 import type { Cursor } from './painter';
-import { createScene } from './scene';
+import { createScene, eventAt } from './scene';
 import type { Scene } from './scene';
 import { readTheme } from './theme';
 import type { Theme } from './theme';
@@ -184,9 +185,12 @@ export class ChartEngine implements GestureTarget {
       this.#setCursor(null);
       return;
     }
+    const [x, y] = [point.x * this.#ratio, point.y * this.#ratio];
+    // Nobody could hit the exact day of a dividend when there are decades in the chart.
+    const event = this.#scene && eventAt(this.#scene, x, y);
     // In the empty hours of a running day the latest bar answers.
     const index = Math.min(Math.max(Math.floor(this.#barAt(point.x)), 0), bars - 1);
-    this.#setCursor({ index, y: point.y * this.#ratio });
+    this.#setCursor({ index: event?.index ?? index, y });
   }
 
   destroy(): void {
@@ -238,11 +242,16 @@ export class ChartEngine implements GestureTarget {
       const lastVisible = Math.min(bars, Math.ceil(to)) - 1;
       this.#walkTo(this.#cursor ? this.#cursor.index + by : lastVisible, bars);
     };
+    const jump = (direction: 1 | -1) => {
+      const edge = direction > 0 ? Math.floor(from) - 1 : Math.ceil(to);
+      const next = nextEvent(this.#data!.events, this.#cursor?.index ?? edge, direction);
+      if (next) this.#walkTo(next.index, bars);
+    };
     // The keys of a slider, because to a screen reader that is what the crosshair is.
     const actions: Record<string, () => void> = {
-      ArrowLeft: () => step(-1),
+      ArrowLeft: () => (event.shiftKey ? jump(-1) : step(-1)),
       ArrowDown: () => step(-1),
-      ArrowRight: () => step(1),
+      ArrowRight: () => (event.shiftKey ? jump(1) : step(1)),
       ArrowUp: () => step(1),
       PageDown: () => step(-page),
       PageUp: () => step(page),

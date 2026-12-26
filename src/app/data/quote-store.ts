@@ -78,7 +78,8 @@ export class QuoteStore {
     if (!chart || this.comparison.symbols().length === 0) return chart;
     const { data, lookup, offsets } = chart;
     const compared = this.comparison.linesFor(data, lookup.frame, offsets);
-    return { ...chart, data: { ...data, compared } };
+    // What happened to only one of them would raise more questions than it answers.
+    return { ...chart, data: { ...data, compared, events: [] } };
   });
   readonly details = this.#details.asReadonly();
   /** Why there is nothing to show for the symbol. */

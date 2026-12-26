@@ -343,10 +343,17 @@ describe('QuoteStore', () => {
       expect(shown()).toEqual([['2026-12-23T09:30', 1]]);
     });
 
-    it('are not there for others', async () => {
+    it('are not there for others, or when there are several stocks in the chart', async () => {
       store.lookUp('MSFT');
       await settle();
       expect(store.chart()!.data.events).toEqual([]);
+      store.lookUp('AAPL');
+      await settle();
+      expect(store.chart()!.data.events).toHaveLength(4);
+      store.compareWith('MSFT');
+      expect(store.chart()!.data.events).toEqual([]);
+      store.stopComparing('MSFT');
+      expect(store.chart()!.data.events).toHaveLength(4);
     });
 
     it('appear on their day while the page is open', async () => {

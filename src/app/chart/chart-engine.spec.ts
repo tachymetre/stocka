@@ -462,6 +462,82 @@ describe('crosshair', () => {
   });
 });
 
+describe('dividends and splits', () => {
+  const events = [20, 83, 146, 209].map((index) => ({ index, dividend: 0.26, split: null }));
+  const paying = chartData(year.bars, { events });
+  /** Where the letter of an event is, from the left and from the top. */
+  const letterAt = (position: number) => plot().drawn.filter(({ text }) => text === 'D')[position];
+  const note = () => overlay().texts().find((text) => text.startsWith('Dividend'));
+
+  it('catch the crosshair when someone points at them, or right next to them', () => {
+    show(paying);
+    const { x, y } = letterAt(1);
+    hover(x + 9, y + 3);
+    nextFrame();
+    expect(cursor()).toBe(83);
+    expect(note()).toBe('Dividend 0.26 USD');
+    // With a finger, too, which has no hover.
+    host.dispatchEvent(new PointerEvent('pointerdown', { clientX: letterAt(2).x - 9, clientY: y }));
+    expect(cursor()).toBe(146);
+  });
+
+  it('leave the crosshair alone everywhere else', () => {
+    show(paying);
+    const { x, y } = letterAt(1);
+    hover(x + 9, y - 60);
+    expect(cursor()).toBe(86);
+    hover(x + 30, y);
+    nextFrame();
+    expect(cursor()).toBe(93);
+    expect(note()).toBeUndefined();
+  });
+
+  it('are where they are drawn, also after zooming and moving', () => {
+    engine.setData(paying, { from: 60, to: 160 });
+    wheel(-120, 300);
+    nextFrame();
+    const { x, y } = letterAt(0);
+    hover(x, y);
+    expect(cursor()).toBe(83);
+  });
+
+  it('can be reached one after the other with Shift and an arrow key', () => {
+    const SHIFT = { shiftKey: true };
+    show(paying);
+    const jump = (key: string) => {
+      press(key, SHIFT);
+      return cursor();
+    };
+    // Begins with the newest one, like all other keys.
+    expect([jump('ArrowLeft'), jump('ArrowLeft'), jump('ArrowRight')]).toEqual([209, 146, 209]);
+    expect(note()).toBe('Dividend 0.26 USD');
+    expect(jump('ArrowRight')).toBe(209);
+    press('Home');
+    expect([jump('ArrowRight'), jump('ArrowLeft')]).toEqual([20, 20]);
+    expect(press('ArrowLeft', SHIFT).defaultPrevented).toBe(true);
+    // Without Shift, it is one day as always.
+    press('ArrowRight');
+    expect(cursor()).toBe(21);
+  });
+
+  it('come into view when the keyboard leads to them', () => {
+    engine.setData(paying, { from: 170, to: 200 });
+    press('ArrowRight', { shiftKey: true });
+    expect(cursor()).toBe(209);
+    expect(view().to).toBeGreaterThanOrEqual(210);
+    engine.setData(paying, { from: 170, to: 200 });
+    press('ArrowLeft', { shiftKey: true });
+    expect(cursor()).toBe(146);
+    expect(view().from).toBeLessThanOrEqual(146);
+  });
+
+  it('do nothing in a chart without any', () => {
+    show(year);
+    press('ArrowLeft', { shiftKey: true });
+    expect(cursor()).toBeNull();
+  });
+});
+
 describe('keyboard', () => {
   it('starts at the newest visible bar and walks from there', () => {
     engine.setData(year, { from: 100, to: 200 });

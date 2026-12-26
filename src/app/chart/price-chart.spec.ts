@@ -51,8 +51,9 @@ function show(overrides: Record<string, unknown> = {}) {
   return { page, settled };
 }
 
-function press(page: Page, key: string): void {
-  find(page, '.chart-plot').dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+function press(page: Page, key: string, init: KeyboardEventInit = {}): void {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, ...init });
+  find(page, '.chart-plot').dispatchEvent(event);
   frame(page);
 }
 
@@ -170,6 +171,24 @@ describe('PriceChart', () => {
 
     press(page, 'Escape');
     expect(readList(page)).toHaveProperty('Range');
+  });
+
+  it('tells those who listen about dividends and splits, before all the prices', () => {
+    const events = [
+      { index: COUNT - 40, dividend: null, split: '4:1' },
+      { index: COUNT - 3, dividend: 0.26, split: null },
+    ];
+    const { page } = show({ chart: shown(chartData(daily.bars, { events })) });
+    const spoken = () => find(page, '[role=slider]').getAttribute('aria-valuetext');
+    expect(textOf(find(page, '#chart-help'))).toContain('Shift with an arrow key');
+    press(page, 'ArrowLeft', { shiftKey: true });
+    expect(spoken()).toMatch(/^Date Dec 21, 2026, Dividend 0\.26 USD, Open /);
+    press(page, 'ArrowLeft', { shiftKey: true });
+    expect(spoken()).toMatch(/^Date Oct 29, 2026, Split 4:1, Open /);
+    press(page, 'ArrowRight');
+    expect(spoken()).toMatch(/^Date Oct 30, 2026, Open /);
+    press(page, 'Escape');
+    expect(spoken()).toMatch(/^Range /);
   });
 
   it('shows times instead of dates within a day', () => {
