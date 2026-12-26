@@ -45,6 +45,8 @@ export interface ChartData {
   readonly previousClose: number | null;
   /** Dividends and splits, oldest first. */
   readonly events: readonly BarEvent[];
+  /** Stocks and funds have room for them in the chart, also when there are none yet. */
+  readonly canHaveEvents: boolean;
   /** With any of these, the chart shows percentages instead of prices. */
   readonly compared: readonly ComparedLine[];
   /** Drawn over the prices. */

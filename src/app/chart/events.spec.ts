@@ -45,8 +45,9 @@ describe('placeEvents', () => {
     const several = events([['2026-12-16', 24]], [['2026-12-16', '5:1']]);
     expect(placeEvents(several, week)).toEqual([{ index: 2, dividend: 24, split: '5:1' }]);
     const time = Float64Array.from([at('2026-12-14'), at('2026-12-21')]);
-    const crowded = events([['2026-12-16', 1], ['2026-12-18', 0.5]], [['2026-12-15', '2:1'], ['2026-12-17', '3:2']]);
-    expect(placeEvents(crowded, time)).toEqual([{ index: 1, dividend: 1.5, split: '2:1, 3:2' }]);
+    const crowded = events([['2026-12-16', 0.1], ['2026-12-18', 0.2]], [['2026-12-15', '2:1'], ['2026-12-17', '3:2']]);
+    // Computers are not good at adding up a tenth and two tenths.
+    expect(placeEvents(crowded, time)).toEqual([{ index: 1, dividend: 0.3, split: '2:1, 3:2' }]);
   });
 
   it('leaves out what is not in the chart', () => {

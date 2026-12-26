@@ -55,6 +55,7 @@ const NO_DATA: ChartData = {
   reference: null,
   previousClose: null,
   events: [],
+  canHaveEvents: false,
   compared: [],
   averages: [],
   strength: null,

@@ -8,6 +8,7 @@ import {
   weekdays,
 } from '../../testing/sample-bars';
 import type { ChartData } from './chart-data';
+import type { BarEvent } from './events';
 import { drawCursor, drawHistory, drawPlot } from './painter';
 import type { Cursor } from './painter';
 import { withIndicators } from './indicators';
@@ -261,8 +262,9 @@ describe('dividends and splits', () => {
   const split = (index: number) => ({ index, dividend: null, split: '4:1' });
   const everyQuarter = (bars: number) =>
     Array.from({ length: Math.floor(bars / 63) }, (_, i) => dividend(63 * i + 10));
-  const inYear = { ...year, events: [...everyQuarter(150), split(150), ...[199, 260].map(dividend)] };
-  const inDecades = { ...decades, events: [...everyQuarter(12_000), split(12_005)] };
+  const paying = (data: ChartData, events: BarEvent[]) => ({ ...data, events, canHaveEvents: true });
+  const inYear = paying(year, [...everyQuarter(150), split(150), ...[199, 260].map(dividend)]);
+  const inDecades = paying(decades, [...everyQuarter(12_000), split(12_005)]);
   const letters = (context: FakeContext) => context.drawn.filter(({ text }) => /^[DS]$/.test(text));
   /** The fine lines that stand for dividends when there is no room for letters. */
   const ticks = (context: FakeContext, { eventY }: Scene) =>
@@ -291,7 +293,7 @@ describe('dividends and splits', () => {
   it('never hide a split behind a dividend', () => {
     // General Electric paid a dividend less than two weeks after it had split.
     const events = [dividend(60), split(70), dividend(79), dividend(142)];
-    const { context } = draw({ ...year, events });
+    const { context } = draw(paying(year, events));
     expect(letters(context).map(({ text }) => text)).toEqual(['D', 'D', 'D', 'S']);
   });
 

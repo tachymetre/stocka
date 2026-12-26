@@ -62,7 +62,7 @@ export interface Scene extends SceneInput {
   readonly plotWidth: number;
   readonly barWidth: number;
   readonly priceBottom: number;
-  /** The middle of the row with dividends and splits. Null when there never were any. */
+  /** The middle of the row with dividends and splits. Null when there cannot be any. */
   readonly eventY: number | null;
   /** Whether each dividend is a target of its own, and has room for a letter. */
   readonly hasLetters: boolean;
@@ -136,8 +136,8 @@ export function createScene(input: SceneInput): Scene {
   const volumeBottom = data.strength ? strengthTop - gap : strengthBottom;
   const volumeHeight = maxVolume > 0 ? Math.round(volumeBottom * VOLUME_SHARE) : 0;
   const volumeTop = volumeBottom - volumeHeight;
-  const hasEvents = data.events.length > 0;
-  const eventHeight = hasEvents ? 2 * Math.round((EVENT_HEIGHT * textRatio + gap) / 2) : 0;
+  // Does not depend on the events, because the older ones arrive later than the first picture.
+  const eventHeight = data.canHaveEvents ? 2 * Math.round((EVENT_HEIGHT * textRatio + gap) / 2) : 0;
   const priceBottom = volumeTop - (eventHeight || (volumeHeight > 0 ? gap : 0));
   const plotWidth = width - axisWidth;
   const barWidth = plotWidth / (view.to - view.from);
@@ -150,7 +150,7 @@ export function createScene(input: SceneInput): Scene {
     plotWidth,
     barWidth,
     priceBottom,
-    eventY: hasEvents ? priceBottom + eventHeight / 2 : null,
+    eventY: data.canHaveEvents ? priceBottom + eventHeight / 2 : null,
     hasLetters: usualSpacing(data.events) * barWidth >= 2 * REACH * textRatio,
     volumeTop,
     volumeBottom,

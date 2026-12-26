@@ -356,6 +356,29 @@ describe('QuoteStore', () => {
       expect(store.chart()!.data.events).toHaveLength(4);
     });
 
+    it('have room in the chart of everything that can have them, from the first picture on', async () => {
+      const release = server.hold(chartUrl('TSLA', 'max'));
+      for (const [symbol, type, expected] of [
+        ['TSLA', 'EQUITY', true],
+        ['SPY', 'ETF', true],
+        ['VFIAX', 'MUTUALFUND', true],
+        ['^GSPC', 'INDEX', false],
+        ['BTC-USD', 'CRYPTOCURRENCY', false],
+        ['EURUSD=X', 'CURRENCY', false],
+        ['CL=F', 'FUTURE', false],
+      ] as const) {
+        server.stock({ symbol, type });
+        store.lookUp(symbol);
+        await settle();
+        expect([symbol, store.chart()!.data.canHaveEvents]).toEqual([symbol, expected]);
+      }
+      release();
+      store.lookUp('TSLA');
+      await settle();
+      store.compareWith('SPY');
+      expect(store.chart()!.data.canHaveEvents).toBe(false);
+    });
+
     it('appear on their day while the page is open', async () => {
       store.lookUp('MSFT');
       await settle();
