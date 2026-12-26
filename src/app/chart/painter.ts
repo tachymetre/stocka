@@ -1,6 +1,6 @@
 import { formatBarTime, formatCompact, formatPrice } from '../shared/format';
 import { bucketSize, decimate } from './decimate';
-import { describeEvent, usualSpacing } from './events';
+import { describeEvent } from './events';
 import type { BarEvent } from './events';
 import { STRENGTH_NAME } from './indicators';
 import { formatAxisPercent, spreadOut } from './labels';
@@ -26,6 +26,8 @@ const TAG_HEIGHT = 18;
 const MARK_SIZE = 15;
 /** What is left of a dividend when there is no room for all the letters. */
 const TICK_HEIGHT = 8;
+/** Closer together, they would turn into a solid bar. */
+const TICK_GAP = 3;
 /** Many traders call a stock oversold below the first, and overbought above the second. */
 const STRENGTH_LEVELS = [30, 70];
 
@@ -310,20 +312,24 @@ function drawVolumeLabel(context: Context, scene: Scene): void {
  * there is a fine line for each. Splits are rare, and always worth a letter.
  */
 function drawEvents(context: Context, scene: Scene): void {
-  const { data, theme, ratio, textRatio, plotWidth, barWidth, eventY } = scene;
+  const { data, theme, ratio, textRatio, plotWidth, eventY, hasLetters } = scene;
   if (eventY === null) return;
   const size = MARK_SIZE * textRatio;
-  const hasLetters = usualSpacing(data.events) * barWidth > size + 2 * ratio;
   const line = Math.max(1, Math.round(ratio));
   const height = Math.round(TICK_HEIGHT * textRatio);
 
   const marks: BarEvent[] = [];
+  let free = -Infinity;
   context.beginPath();
   for (const event of data.events) {
     const x = xOf(scene, event.index);
     if (x < -size || x > plotWidth + size) continue;
-    if (hasLetters || event.split !== null) marks.push(event);
-    else context.rect(Math.round(x - line / 2), Math.round(eventY - height / 2), line, height);
+    if (hasLetters || event.split !== null) {
+      marks.push(event);
+    } else if (x >= free) {
+      context.rect(Math.round(x - line / 2), Math.round(eventY - height / 2), line, height);
+      free = x + TICK_GAP * ratio;
+    }
   }
   context.fillStyle = theme.muted;
   context.fill();
