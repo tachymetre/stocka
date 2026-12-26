@@ -296,6 +296,31 @@ describe('dividends and splits', () => {
     lines.forEach(([, x], i) => expect(Math.abs(x - xOf(scene, inDecades.events[i].index))).toBeLessThan(1.5));
   });
 
+  it('get their letters as soon as each of them is a target of its own', () => {
+    const withSpacing = (pixels: number, input: Partial<SceneInput> = {}) => {
+      const bars = (63 * (WIDTH - AXIS)) / pixels;
+      const { context } = draw(inDecades, { view: { from: 0, to: bars }, ...input });
+      return letters(context).length;
+    };
+    expect(withSpacing(23)).toBe(0);
+    expect(withSpacing(25)).toBeGreaterThan(30);
+    const large = { theme: { ...COLORS, textScale: 2 } };
+    expect(withSpacing(47, large)).toBe(0);
+    expect(withSpacing(49, large)).toBeGreaterThan(15);
+  });
+
+  it('never turn into a solid bar, even with decades on a phone', () => {
+    // Coca-Cola has paid 260 of them, and a phone has 300 pixels.
+    for (const ratio of [1, 2, 3]) {
+      const { context, scene } = draw(inDecades, { width: 300 * ratio, ratio });
+      const positions = ticks(context, scene).map(([, x]) => x);
+      expect(positions.length).toBeGreaterThan(50);
+      for (let i = 1; i < positions.length; i++) {
+        expect(positions[i] - positions[i - 1]).toBeGreaterThanOrEqual(3 * ratio - 1);
+      }
+    }
+  });
+
   it('look the same wherever someone is in the history, and only where they are', () => {
     // Nothing was paid for a while in between.
     const events = inDecades.events.filter(({ index }) => index < 4_000 || index > 8_000);

@@ -1,4 +1,5 @@
 import type { ChartData, ChartStyle } from './chart-data';
+import { usualSpacing } from './events';
 import type { BarEvent } from './events';
 import { startingPrice } from './summary';
 import type { Theme } from './theme';
@@ -63,6 +64,8 @@ export interface Scene extends SceneInput {
   readonly priceBottom: number;
   /** The middle of the row with dividends and splits. Null when there never were any. */
   readonly eventY: number | null;
+  /** Whether each dividend is a target of its own, and has room for a letter. */
+  readonly hasLetters: boolean;
   readonly volumeTop: number;
   readonly volumeBottom: number;
   /** The last pane. The time axis is below it. */
@@ -137,6 +140,7 @@ export function createScene(input: SceneInput): Scene {
   const eventHeight = hasEvents ? 2 * Math.round((EVENT_HEIGHT * textRatio + gap) / 2) : 0;
   const priceBottom = volumeTop - (eventHeight || (volumeHeight > 0 ? gap : 0));
   const plotWidth = width - axisWidth;
+  const barWidth = plotWidth / (view.to - view.from);
   return {
     ...input,
     textRatio,
@@ -144,9 +148,10 @@ export function createScene(input: SceneInput): Scene {
     inPercent,
     lines,
     plotWidth,
-    barWidth: plotWidth / (view.to - view.from),
+    barWidth,
     priceBottom,
     eventY: hasEvents ? priceBottom + eventHeight / 2 : null,
+    hasLetters: usualSpacing(data.events) * barWidth >= 2 * REACH * textRatio,
     volumeTop,
     volumeBottom,
     strengthTop,
