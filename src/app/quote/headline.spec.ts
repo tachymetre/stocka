@@ -6,8 +6,6 @@ import { LivePrices } from '../data/live-prices';
 import { WatchlistStore } from '../data/watchlist-store';
 import { Headline } from './headline';
 
-const session = { start: 1_000_000, end: 1_023_400 };
-
 describe('Headline', () => {
   it('shows name, price and the change since the previous close', () => {
     const quote = sampleQuote({ price: 273.5, previousClose: 270 });
@@ -43,29 +41,13 @@ describe('Headline', () => {
     expect(textOf(find(page, '[data-testid=change]'))).toBe('▲ 0.0020 (0.17%)');
   });
 
-  it.each([
-    ['during the session', session.start, 'Live'],
-    ['at the bell', session.end, 'Market closed'],
-    ['before the session', session.start - 1, 'Market closed'],
-  ])('knows whether the market is open %s', (_, now, expected) => {
-    vi.spyOn(Date, 'now').mockReturnValue(now * 1000);
-    const page = render(Headline, { symbol: 'AAPL', quote: sampleQuote({ session }) });
-    expect(textOf(page.nativeElement)).toContain(`${expected} · Dec 23, 2026, 4:00 PM EST`);
-  });
-
-  it('has a button that pauses the prices of an open market', () => {
-    vi.spyOn(Date, 'now').mockReturnValue(session.start * 1000);
-    const page = render(Headline, { symbol: 'AAPL', quote: sampleQuote({ session }) });
-    const button = find<HTMLButtonElement>(page, 'app-live-button button');
-    expect(button.ariaPressed).toBe('true');
-    button.click();
+  it('says when the price is from, and whether there will be another one soon', () => {
+    const page = render(Headline, { symbol: 'AAPL', quote: sampleQuote() });
+    expect(textOf(page.nativeElement)).toContain('Market closed · Dec 23, 2026, 4:00 PM EST');
+    // The button is the same as on the watchlist, and so is the pause.
+    TestBed.inject(LivePrices).toggle();
     page.detectChanges();
-    expect(TestBed.inject(LivePrices).isPaused()).toBe(true);
-    expect(button.ariaPressed).toBe('false');
-    expect(button.title).toBe('Prices are paused');
-    button.click();
-    page.detectChanges();
-    expect(button.ariaPressed).toBe('true');
+    expect(textOf(page.nativeElement)).toContain('Live · Dec 23, 2026, 4:00 PM EST');
   });
 
   it('names the symbol while the quote is on its way', () => {
