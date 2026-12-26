@@ -208,6 +208,28 @@ describe('QuoteStore', () => {
       expect(server.requests).toHaveLength(requests);
     });
 
+    it('counts from the same day in all daily views, also before the history is there', async () => {
+      const release = server.hold(chartUrl('AAPL', 'max'));
+      const anchor = () => {
+        const { data } = store.chart()!;
+        return data.bars.time[data.anchor];
+      };
+      store.lookUp('AAPL');
+      await settle();
+      expect(store.chart()!.data.anchor).toBe(0);
+      expect(anchor()).toBe(at('2025-12-23'));
+      release();
+      await settle();
+      expect(store.chart()!.data.anchor).toBeGreaterThan(1_000);
+      for (const frame of ['1y', '6m', '5y', 'max'] as const) {
+        store.changeFrame(frame);
+        expect(anchor()).toBe(at('2025-12-23'));
+      }
+      store.changeFrame('1d');
+      await settle();
+      expect(store.chart()!.data.anchor).toBe(0);
+    });
+
     it('loads intraday bars and compares a day with the close before', async () => {
       store.lookUp('AAPL');
       await settle();

@@ -59,6 +59,7 @@ export function chartData(bars: Bars, options: Partial<ChartData> = {}): ChartDa
     bars,
     time: bars.time,
     intraday: false,
+    anchor: 0,
     currency: 'USD',
     decimals: 2,
     reference: null,

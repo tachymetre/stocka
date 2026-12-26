@@ -50,6 +50,7 @@ const NO_DATA: ChartData = {
   bars: createBars(0),
   time: new Float64Array(),
   intraday: false,
+  anchor: 0,
   currency: '',
   decimals: 2,
   reference: null,

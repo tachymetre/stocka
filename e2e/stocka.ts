@@ -330,6 +330,34 @@ export class Stocka {
     });
   }
 
+  /**
+   * Counts how many pixels of the chart look different after something has happened. Leaves out what
+   * nobody can see, because browsers do not always round in the same way.
+   */
+  async visibleChanges(action: () => Promise<unknown>): Promise<number> {
+    const canvas = this.chart.locator('canvas').first();
+    const read = (element: Element) => {
+      const { width, height } = element as HTMLCanvasElement;
+      const copy = new OffscreenCanvas(width, height).getContext('2d')!;
+      copy.drawImage(element as HTMLCanvasElement, 0, 0);
+      return copy.getImageData(0, 0, width, height).data;
+    };
+    const before = await canvas.evaluateHandle(read);
+    await action();
+    const after = await canvas.evaluateHandle(read);
+    return this.page.evaluate(
+      ([before, after]) => {
+        let count = 0;
+        for (let i = 0; i < before.length; i += 4) {
+          const isSame = [0, 1, 2].every((k) => Math.abs(before[i + k] - after[i + k]) < 8);
+          if (!isSame) count++;
+        }
+        return before.length === after.length ? count : Infinity;
+      },
+      [before, after] as const,
+    );
+  }
+
   /** Dates of the first and last visible bar. */
   async range(): Promise<{ from: Date; to: Date; days: number }> {
     const [from, to] = (await this.value('Range').innerText()).split(' – ').map((text) => new Date(text));

@@ -68,9 +68,10 @@ export class FakeContext {
   fillText(text: string, x: number, y: number): void {
     this.#add('text', this.fillStyle, { text, x, y });
   }
-  /** Every letter is a bit wider than half of its size. */
+  /** Every letter is a bit wider than half of its size, but a 1 is narrow in most fonts. */
   measureText(text: string): { width: number } {
-    return { width: (text.length * parseFloat(this.font) * 6) / 11 };
+    const letters = [...text].reduce((sum, letter) => sum + (letter === '1' ? 0.7 : 1), 0);
+    return { width: (letters * parseFloat(this.font) * 6) / 11 };
   }
   fill(path?: FakePath2D | string): void {
     this.#add('fill', this.fillStyle, { steps: this.#stepsOf(path) });
