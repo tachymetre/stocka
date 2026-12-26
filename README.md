@@ -179,10 +179,11 @@ Yahoo is asked once. A remembered answer leaves the server in less than half a m
 **Live prices stay out of the way.** Every 15 seconds, the page asks for news about what it shows
 and what is traded right now: 2 to 3 KB for a stock, 2 KB for the six examples of the watchlist, and
 nothing at all when no price has changed. Long lists ask less often, pages in the background not at
-all, and after an error the pauses get longer. A new price takes the browser 7 ms, even with the
-full histories of four stocks in the chart, so it is there within one frame. Nothing else moves:
-whoever has zoomed in, scrolled down the table or is dragging the chart right now stays where they
-are. Everybody who looks at the same stock shares one answer from Yahoo.
+all, and after an error the pauses get longer. A page that stays open overnight is live again in the
+morning. A new price takes the browser 7 ms, even with the full histories of four stocks in the
+chart, so it is there within one frame. Nothing else moves: whoever has zoomed in, scrolled down the
+table or is dragging the chart right now stays where they are. Everybody who looks at the same stock
+shares one answer from Yahoo.
 
 **No library without a reason.** The whole application is 65 KB compressed. These are the things it
 does without, and what each of them added in an experiment (compressed):
