@@ -261,10 +261,13 @@ describe('the prices', () => {
       expect(store.overviews()).toBe(before);
     });
 
-    it('are all asked for when every exchange is closed, because a new day may have begun', async () => {
-      vi.spyOn(Date, 'now').mockReturnValue(NOW + 24 * 3_600_000);
-      await store.refresh();
+    it('are all asked for now and then, because a new day may have begun somewhere', async () => {
+      await store.refresh({ withClosed: true });
       expect(asked().at(-1)).toEqual(examples);
+      vi.spyOn(Date, 'now').mockReturnValue(NOW + 24 * 3_600_000);
+      const before = server.requests.length;
+      expect(await store.refresh()).toBe(true);
+      expect(server.requests).toHaveLength(before);
     });
 
     it('say so when that fails, without flickering', async () => {

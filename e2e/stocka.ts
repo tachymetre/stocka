@@ -1,6 +1,6 @@
 import { test as base, expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import type { ChartResponse, Overview } from '../shared/api';
+import type { ChartResponse, Overview, Quote } from '../shared/api';
 import { createBars, decodeBars, encodeBars } from '../shared/bars';
 
 export { expect };
@@ -10,6 +10,13 @@ declare global {
     /** Only there after `setClock`. */
     skip(milliseconds: number): void;
   }
+}
+
+interface Trade {
+  readonly price: number;
+  readonly session: Quote['session'] | undefined;
+  /** How many there have been, which is also how many seconds they are apart. */
+  readonly count: number;
 }
 
 /** Half an hour before the closing bell in New York, on the day that the simulated prices are from. */
@@ -32,7 +39,7 @@ export class Stocka {
   readonly watched: Locator;
   /** The button that shows that prices follow the market. */
   readonly live: Locator;
-  readonly #trades = new Map<string, { price: number; count: number }>();
+  readonly #trades = new Map<string, Trade>();
 
   constructor(page: Page) {
     this.page = page;
@@ -128,11 +135,14 @@ export class Stocka {
     await this.page.evaluate((milliseconds) => window.skip(milliseconds), seconds * 1_000);
   }
 
-  /** From now on, these are the latest prices. */
-  async trade(prices: Readonly<Record<string, number>>): Promise<void> {
+  /** From now on, these are the latest prices, and maybe the trading hours of another day. */
+  async trade(prices: Readonly<Record<string, number>>, hours?: [string, string]): Promise<void> {
     const isFirst = this.#trades.size === 0;
+    const [start, end] = (hours ?? []).map((time) => Date.parse(time) / 1000);
     for (const [symbol, price] of Object.entries(prices)) {
-      this.#trades.set(symbol, { price, count: (this.#trades.get(symbol)?.count ?? 0) + 1 });
+      const before = this.#trades.get(symbol);
+      const session = hours ? { start, end } : before?.session;
+      this.#trades.set(symbol, { price, session, count: (before?.count ?? 0) + 1 });
     }
     if (!isFirst) return;
     await this.page.route('**/api/chart/**', async (route) => {
@@ -142,7 +152,12 @@ export class Stocka {
       const answer = (await response.json()) as ChartResponse;
       const trade = this.#trades.get(answer.quote.symbol);
       if (!trade) return route.fulfill({ response });
-      const quote = { ...answer.quote, price: trade.price, time: answer.quote.time + trade.count };
+      const quote = {
+        ...answer.quote,
+        price: trade.price,
+        time: answer.quote.time + trade.count,
+        session: trade.session ?? answer.quote.session,
+      };
       const bars = decodeBars(answer.bars);
       const last = bars.close.length - 1;
       bars.close[last] = trade.price;
@@ -158,8 +173,9 @@ export class Stocka {
       const response = await route.fetch();
       const lines = (await response.text()).trim().split('\n').map((line) => {
         const overview = JSON.parse(line) as Overview;
-        const price = this.#trades.get(overview.symbol)?.price ?? overview.price;
-        return `${JSON.stringify({ ...overview, price })}\n`;
+        const { price, session } = this.#trades.get(overview.symbol) ?? overview;
+        const news = { price, session: session ?? overview.session };
+        return `${JSON.stringify({ ...overview, ...news })}\n`;
       });
       await route.fulfill({ response, body: lines.join('') });
     });

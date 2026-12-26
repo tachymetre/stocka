@@ -98,7 +98,7 @@ describe('App', () => {
     await lookUp('aapl');
     expect(status()).toBe('Apple Inc., 273.50 USD');
     server.stock({ price: 274, time: at('2026-12-23 16:01') });
-    await TestBed.inject(QuoteStore).refresh();
+    await TestBed.inject(QuoteStore).refresh({ withClosed: true });
     await update();
     expect(textOf(find(page, '[data-testid=price]'))).toBe('274.00');
     expect(document.title).toContain('AAPL 274.00');
