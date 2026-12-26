@@ -576,7 +576,7 @@ describe('QuoteStore', () => {
     });
 
     it('brings key figures up to date once a minute', async () => {
-      server.stock(APPLE, sampleDetails({ bid: 280 }));
+      server.stock(sampleQuote({ session: OPEN }), sampleDetails({ bid: 280 }));
       expect(await requestsDuring(() => store.refresh())).not.toContain('/api/details/AAPL');
       pass(61);
       expect(await requestsDuring(() => store.refresh())).toContain('/api/details/AAPL');
@@ -589,7 +589,8 @@ describe('QuoteStore', () => {
       store.compareWith('MSFT');
       store.compareWith('GOOG');
       await settle();
-      expect(store.sessions()).toEqual([OPEN, OPEN, closed]);
+      // Without new bars of the first stock, there is nothing to compare with.
+      expect(store.sessions()).toEqual([OPEN]);
       const before = store.chart()!.data.compared[0].close!.at(-1);
 
       const bars = barsAt(weekdays('2025-12-23', '2026-12-23'), (i) => ({ close: 200 + i }));
@@ -599,11 +600,12 @@ describe('QuoteStore', () => {
       expect(store.chart()!.data.compared[0].close!.at(-1)).toBe(before! + 100);
     });
 
-    it('looks at everything when all exchanges are closed, because a new day may have begun', async () => {
+    it('looks at everything now and then, because a new day may have begun', async () => {
       store.compareWith('MSFT');
       await settle();
       pass(24 * 3_600);
-      const requests = await requestsDuring(() => store.refresh());
+      expect(await requestsDuring(() => store.refresh())).toEqual([]);
+      const requests = await requestsDuring(() => store.refresh({ withClosed: true }));
       expect(requests).toEqual(expect.arrayContaining([YEAR, chartUrl('MSFT', '1y')]));
     });
   });

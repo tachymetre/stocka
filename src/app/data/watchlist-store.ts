@@ -82,16 +82,14 @@ export class WatchlistStore {
   }
 
   /**
-   * Asks for news about everything that is traded right now, and changes nothing else. Returns
-   * false when that fails.
+   * Asks for news about everything that is traded right now, or about everything, and changes
+   * nothing else. Returns false when that fails.
    */
-  refresh(): Promise<boolean> {
+  refresh({ withClosed = false } = {}): Promise<boolean> {
     const symbols = this.#symbols();
     const traded = tradedNow(symbols, (symbol) => this.#sessionOf(symbol), Date.now() / 1000);
     const failed = symbols.filter((symbol) => this.#problems().get(symbol) === 'failed');
-    const asked = [...traded, ...failed];
-    // When all exchanges are closed, a new day may have begun without anyone knowing its hours.
-    return this.#ask(asked.length > 0 ? asked : symbols, { isLive: true });
+    return this.#ask(withClosed ? symbols : [...traded, ...failed], { isLive: true });
   }
 
   #symbols(): string[] {

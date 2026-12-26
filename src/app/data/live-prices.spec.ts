@@ -24,7 +24,7 @@ function fakeStore(sessions: Session[]) {
   return {
     lookup: signal<object | null>(null),
     sessions: signal(sessions),
-    refresh: vi.fn(async () => true),
+    refresh: vi.fn(async (_: { withClosed: boolean }) => true),
   };
 }
 
@@ -171,6 +171,34 @@ describe('LivePrices', () => {
     expect(await refreshesIn(MINUTE)).toBeGreaterThanOrEqual(3);
   });
 
+  it('also looks at closed exchanges every ten minutes while others are open', async () => {
+    // Bitcoin never sleeps, but that is no reason to miss the next morning in New York.
+    list.sessions.set([OPEN, CLOSED]);
+    TestBed.tick();
+    const looks = () => list.refresh.mock.calls.filter(([{ withClosed }]) => withClosed).length;
+    expect(await refreshesIn(10 * MINUTE - 1)).toBe(39);
+    expect(looks()).toBe(0);
+    expect(await refreshesIn(1)).toBe(1);
+    expect(looks()).toBe(1);
+    await pass(HOUR);
+    expect(looks()).toBe(7);
+    // The page of a stock has just asked for everything itself.
+    page.sessions.set([OPEN]);
+    page.lookup.set({});
+    TestBed.tick();
+    await pass(10 * MINUTE - 1);
+    expect(page.refresh).not.toHaveBeenCalledWith({ withClosed: true });
+    await pass(1);
+    expect(page.refresh).toHaveBeenLastCalledWith({ withClosed: true });
+  });
+
+  it('does not look at closed exchanges more often when that fails', async () => {
+    list.sessions.set([CLOSED]);
+    list.refresh.mockImplementation(async () => false);
+    TestBed.tick();
+    expect(await refreshesIn(HOUR)).toBe(6);
+  });
+
   it('is there for the opening bell when it knows the time', async () => {
     list.sessions.set([session(4 * MINUTE, 6 * HOUR)]);
     TestBed.tick();
@@ -193,6 +221,16 @@ describe('LivePrices', () => {
     expect(pauses).toEqual([15, 30, 60, 120, 240, 300, 300]);
     list.refresh.mockImplementation(async () => true);
     await pass(5 * MINUTE);
+    expect(await refreshesIn(MINUTE)).toBe(4);
+  });
+
+  it('tries again at once when the connection is back', async () => {
+    list.refresh.mockImplementation(async () => false);
+    await pass(31 * MINUTE);
+    expect(await refreshesIn(MINUTE)).toBe(0);
+    list.refresh.mockImplementation(async () => true);
+    window.dispatchEvent(new Event('online'));
+    expect(await refreshesIn(0)).toBe(1);
     expect(await refreshesIn(MINUTE)).toBe(4);
   });
 

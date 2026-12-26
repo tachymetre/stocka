@@ -195,6 +195,49 @@ test.describe('while the market is open', () => {
 });
 
 test.describe('when the market is closed', () => {
+  test('a page that stays open overnight is up to date in the morning', async ({ stocka }) => {
+    await stocka.setClock(new Date('2026-12-24T01:00:00Z'));
+    // Bitcoin never sleeps, so the page has something to do all night.
+    await stocka.trade({ 'BTC-USD': 88_100 }, ['2026-12-24T00:00Z', '2026-12-24T23:59Z']);
+    await stocka.open();
+    await expect(stocka.line('BTC-USD').locator('.price')).toHaveText(/88,100\.00/);
+    await expect(stocka.live).toBeVisible();
+    await stocka.trade({ 'BTC-USD': 88_200 });
+    await stocka.skip(15);
+    await expect(stocka.line('BTC-USD').locator('.price')).toHaveText(/88,200\.00/);
+
+    // A minute after the opening bell in New York.
+    await stocka.trade({ AAPL: 275 }, ['2026-12-24T14:30Z', '2026-12-24T18:00Z']);
+    await stocka.trade({ 'BTC-USD': 88_300 });
+    await stocka.skip(13.5 * 3_600 + 60);
+    await expect(stocka.line('BTC-USD').locator('.price')).toHaveText(/88,300\.00/);
+    await stocka.skip(15);
+    await expect(stocka.line('AAPL').locator('.price')).toHaveText(/275\.00/);
+    // From now on, it follows both.
+    await stocka.trade({ AAPL: 276 });
+    await stocka.skip(15);
+    await expect(stocka.line('AAPL').locator('.price')).toHaveText(/276\.00/);
+  });
+
+  test('those who have paused the prices can still go on', async ({ page, stocka }) => {
+    await stocka.setClock(new Date('2026-12-23T20:59:50Z'));
+    await stocka.open('/?symbol=AAPL');
+    await stocka.expectQuote('Apple Inc.', '273.55');
+    await stocka.live.click();
+    await expect(stocka.live).toHaveAttribute('aria-pressed', 'false');
+    await stocka.trade({ AAPL: 274 });
+    await stocka.skip(3_600);
+    // Someone comes back, and the page looks at the clock again.
+    await setHidden(page, true);
+    await setHidden(page, false);
+    await expect(stocka.live).toHaveAttribute('aria-pressed', 'false');
+    await stocka.expectQuote('Apple Inc.', '273.55');
+    await stocka.live.click();
+    await expect(page.getByText('Market closed · Dec 23, 2026, 4:00 PM EST')).toBeVisible();
+    await expect(stocka.live).toHaveCount(0);
+    await expect(stocka.price).toHaveText('274.00');
+  });
+
   test('nothing pretends to be live', async ({ page, stocka }) => {
     await stocka.setClock(new Date('2026-12-24T01:00:00Z'));
     await stocka.open('/?symbol=AAPL');

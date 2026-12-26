@@ -90,16 +90,13 @@ export class QuoteStore {
   /** Milliseconds from the last lookup until its chart was drawn. */
   readonly answeredIn = this.#answeredIn.asReadonly();
 
-  /** The trading hours of every stock on the page. */
+  /**
+   * When there can be something new. Other stocks in the chart do not count: they are compared at
+   * the times of the first one, so without a new bar of that one, there is nothing to see.
+   */
   readonly sessions = computed(() => {
     const quote = this.#quote();
-    const lookup = this.#lookup();
-    if (!quote || !lookup) return [];
-    const dataset = newestBars(lookup.frame);
-    return [
-      quote.session,
-      ...this.comparison.symbols().map((symbol) => this.comparison.sessionOf(symbol, dataset)),
-    ];
+    return quote ? [quote.session] : [];
   });
 
   readonly isLoading = computed(() => {
@@ -166,10 +163,10 @@ export class QuoteStore {
   }
 
   /**
-   * Asks for news about everything on the page that is traded right now, and changes nothing
-   * else. Returns false when that fails.
+   * Asks for news about everything on the page that is traded right now, or about everything, and
+   * changes nothing else. Returns false when that fails.
    */
-  async refresh(): Promise<boolean> {
+  async refresh({ withClosed = false } = {}): Promise<boolean> {
     const lookup = this.#lookup();
     const quote = this.#quote();
     if (!lookup || !quote || this.isLoading()) return true;
@@ -178,9 +175,8 @@ export class QuoteStore {
     const symbols = [symbol, ...this.comparison.symbols()];
     const sessionOf = (each: string) =>
       each === symbol ? quote.session : this.comparison.sessionOf(each, dataset);
-    const traded = tradedNow(symbols, sessionOf, Date.now() / 1000);
-    // When all exchanges are closed, a new day may have begun without anyone knowing its hours.
-    const asked = traded.length > 0 ? traded : symbols;
+    const asked = withClosed ? symbols : tradedNow(symbols, sessionOf, Date.now() / 1000);
+    if (asked.length === 0) return true;
 
     void this.#refreshDetails(lookup);
     const answers = await Promise.allSettled(

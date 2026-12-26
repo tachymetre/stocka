@@ -11,7 +11,7 @@ const PAUSE = 15 * SECOND;
 const PAUSE_PER_STOCK = 3 * SECOND;
 /** The pause doubles with every failure, up to this. */
 const LONGEST_PAUSE = 5 * MINUTE;
-/** How often to look whether a new day has begun. */
+/** How often to look at closed exchanges as well, because a new day may have begun there. */
 const PAUSE_WHEN_CLOSED = 10 * MINUTE;
 
 /**
@@ -30,6 +30,8 @@ export class LivePrices {
   readonly #shown = computed(() => (this.#page.lookup() ? this.#page : this.#watchlist));
   #timer = 0;
   #refreshedAt = 0;
+  /** The last time that this included closed exchanges. */
+  #lookedAt = 0;
   #failures = 0;
   #isRefreshing = false;
 
@@ -37,7 +39,7 @@ export class LivePrices {
   readonly isPaused = this.#isPaused.asReadonly();
   /** The time in UTC seconds, for everything that depends on trading hours. It ticks with the prices. */
   readonly now = this.#now.asReadonly();
-  /** Whether anything on the screen is traded right now. */
+  /** Whether anything on the screen can be traded right now. */
   readonly isOpen = computed(() =>
     this.#shown()
       .sessions()
@@ -50,7 +52,7 @@ export class LivePrices {
     // Whatever appears on the screen has just been asked for.
     effect(() => {
       this.#page.lookup();
-      this.#refreshedAt = Date.now();
+      this.#refreshedAt = this.#lookedAt = Date.now();
       this.#failures = 0;
     }, options);
     effect(() => {
@@ -58,10 +60,13 @@ export class LivePrices {
       this.#isPaused();
       untracked(() => this.#plan());
     }, options);
-    const plan = () => this.#plan();
-    document.addEventListener('visibilitychange', plan);
+    document.addEventListener('visibilitychange', () => this.#plan());
     // While a computer sleeps, no pause gets shorter. This is how it wakes up.
-    for (const type of ['focus', 'online']) window.addEventListener(type, plan);
+    window.addEventListener('focus', () => this.#plan());
+    window.addEventListener('online', () => {
+      this.#failures = 0;
+      this.#plan();
+    });
   }
 
   toggle(): void {
@@ -83,7 +88,7 @@ export class LivePrices {
       traded > 0
         ? this.#refreshedAt + Math.min(pause, LONGEST_PAUSE)
         : Math.min(
-            this.#refreshedAt + PAUSE_WHEN_CLOSED,
+            this.#lookedAt + PAUSE_WHEN_CLOSED,
             ...openings.filter((opening) => opening > Date.now()),
           );
     this.#timer = window.setTimeout(() => void this.#refresh(), Math.max(0, due - Date.now()));
@@ -91,9 +96,10 @@ export class LivePrices {
 
   async #refresh(): Promise<void> {
     const lookup = this.#page.lookup();
+    const withClosed = Date.now() >= this.#lookedAt + PAUSE_WHEN_CLOSED;
     this.#isRefreshing = true;
     const isFine = await this.#shown()
-      .refresh()
+      .refresh({ withClosed })
       .catch((error: unknown) => {
         // A bug, but no reason to stop following the prices.
         console.error(error);
@@ -104,6 +110,7 @@ export class LivePrices {
     if (lookup === this.#page.lookup()) {
       // On a slow connection, there is a pause between an answer and the next question as well.
       this.#refreshedAt = Date.now();
+      if (withClosed) this.#lookedAt = this.#refreshedAt;
       this.#failures = isFine ? 0 : this.#failures + 1;
     }
     this.#plan();
