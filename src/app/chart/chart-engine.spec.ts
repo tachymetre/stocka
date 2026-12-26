@@ -319,6 +319,62 @@ describe('update', () => {
     expect(view()).toEqual({ from: 50, to: 150 });
   });
 
+  describe('on the next day', () => {
+    const days = ['2026-12-18', '2026-12-21', '2026-12-22', '2026-12-23'];
+    const DAY = 78;
+    const several = (from: number, to: number) => {
+      const bars = barsAt(tradingMinutes(days.slice(from, to), 5));
+      return chartData(bars, { intraday: true });
+    };
+    /** A day that began some minutes ago, with room for the rest of it. */
+    const running = (day: string, minutes: number) => {
+      const all = tradingMinutes([day], 1);
+      const time = Float64Array.from(all);
+      return chartData(barsAt(all.slice(0, minutes)), { time, intraday: true });
+    };
+
+    it('keeps the same hours on screen, although the oldest day is gone', () => {
+      engine.setData(several(0, 3), { from: DAY + 10, to: DAY + 60 });
+      hover(300);
+      nextFrame();
+      const [index, moment] = [cursor()!, overlay().texts().at(-1)];
+      engine.update(several(1, 4));
+      expect(view()).toEqual({ from: 10, to: 60 });
+      expect(cursor()).toBe(index - DAY);
+      expect(overlay().texts().at(-1)).toBe(moment);
+    });
+
+    it('moves on with the newest bar', () => {
+      engine.setData(several(0, 3), { from: 2 * DAY, to: 3 * DAY });
+      engine.update(several(1, 4));
+      expect(view()).toEqual({ from: 2 * DAY, to: 3 * DAY });
+    });
+
+    it('begins again when the chart only has one, without a crosshair on a bar that is gone', () => {
+      show(running('2026-12-22', 390));
+      engine.zoomAt(0.25, 300);
+      nextFrame();
+      const { from, to } = view();
+      hover(300);
+      expect(cursor()).toBeGreaterThan(from);
+      engine.update(running('2026-12-23', 2));
+      expect(view().from).toBe(0);
+      expect(view().to).toBeCloseTo(to - from);
+      expect(cursor()).toBeNull();
+      engine.reset();
+      nextFrame();
+      expect(view()).toEqual({ from: 0, to: 390 });
+    });
+
+    it('never points behind the newest bar, even if Yahoo takes one back', () => {
+      show(running('2026-12-23', 60));
+      hover(700);
+      expect(cursor()).toBe(59);
+      engine.update(running('2026-12-23', 58));
+      expect(cursor()).toBe(57);
+    });
+  });
+
   it('starts from the beginning when there was nothing before', () => {
     engine.update(year);
     expect(view()).toEqual({ from: 0, to: COUNT });
