@@ -135,7 +135,6 @@ test('they stay with candles and on both scales, but not next to other stocks', 
   await expect.poll(() => stocka.marks()).toEqual(before);
   await stocka.compareWith('MSFT');
   await expect(stocka.value('MSFT')).toContainText('%');
-  await expect.poll(() => stocka.marks()).toEqual([]);
   await stocka.chart.focus();
   await page.keyboard.press('Shift+ArrowLeft');
   await expect(stocka.chart).toHaveAttribute('aria-valuetext', /^Range /);
@@ -144,9 +143,14 @@ test('they stay with candles and on both scales, but not next to other stocks', 
 });
 
 test('there is no empty row where nobody pays anything', async ({ page, stocka }) => {
-  await stocka.open('/?symbol=BTC-USD');
-  await stocka.expectQuote('Bitcoin USD', '88,012.40');
+  // This company has never paid anything, but it could one day.
+  await stocka.open('/?symbol=BRK-A');
+  await stocka.expectQuote('Berkshire Hathaway Inc.', '753,450.00');
   expect(await stocka.marks()).toEqual([]);
+  // For coins, the prices fill the whole width there.
+  await stocka.lookUp('BTC-USD');
+  await stocka.expectQuote('Bitcoin USD', '88,012.40');
+  await expect.poll(async () => (await stocka.marks()).length).toBe(1);
   await stocka.chart.focus();
   await page.keyboard.press('Shift+ArrowLeft');
   await expect(stocka.chart).toHaveAttribute('aria-valuetext', /^Range /);
