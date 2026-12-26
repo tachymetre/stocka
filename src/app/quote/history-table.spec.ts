@@ -215,6 +215,27 @@ describe('HistoryTable', () => {
     expect(lines[2]).toMatch(/,,100$/);
   });
 
+  it('saves dividends and splits as numbers, in columns of their own', async () => {
+    const files = catchDownloads();
+    const events = [
+      { index: COUNT - 3, dividend: 0.26, split: null },
+      { index: COUNT - 1, dividend: 24, split: '5:1' },
+    ];
+    const chart = chartData(history.bars, { events });
+    const save = async (from: number, to: number) => {
+      find(render(HistoryTable, { excerpt: excerpt(chart, { from, to }) }), 'button', 'Download CSV').click();
+      return (await files.at(-1)!.text).split('\r\n');
+    };
+    const [names, newest, second, third] = await save(COUNT - 3, COUNT);
+    expect(names).toBe('"date","open","high","low","close","volume","dividend","split"');
+    // A spreadsheet would take 5:1 for the time of the day.
+    expect(newest).toMatch(/,13008,24,5$/);
+    expect(second).toMatch(/,13007,,$/);
+    expect(third).toMatch(/,13006,0\.26,$/);
+    // The columns do not depend on what is on the screen right now.
+    expect((await save(0, 20))[0]).toBe(names);
+  });
+
   it('saves intraday bars with their time', async () => {
     const files = catchDownloads();
     const day = chartData(barsAt(tradingMinutes(['2026-12-23'], 5)), { intraday: true });

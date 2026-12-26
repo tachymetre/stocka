@@ -1,7 +1,14 @@
 import * as fc from 'fast-check';
 import type { StockEvents } from '../../../shared/api';
 import { at, tradingMinutes, weekdays } from '../../testing/sample-bars';
-import { describeEvent, mergeEvents, nextEvent, placeEvents, usualSpacing } from './events';
+import {
+  describeEvent,
+  mergeEvents,
+  nextEvent,
+  placeEvents,
+  splitFactor,
+  usualSpacing,
+} from './events';
 
 const DAY = 86_400;
 const day = (date: string) => at(date) / DAY;
@@ -107,6 +114,18 @@ describe('describeEvent', () => {
     expect(describeEvent({ dividend: null, split: '4:1' }, inDollars)).toBe('Split 4:1');
     const both = { dividend: 24, split: '5:1' };
     expect(describeEvent(both, { currency: 'JPY', decimals: 0 })).toBe('Split 5:1, dividend 24 JPY');
+  });
+});
+
+describe('splitFactor', () => {
+  it.each([
+    ['4:1', 4],
+    ['3:2', 1.5],
+    ['1:20', 0.05],
+    ['1.281:1', 1.281],
+    ['2:1, 3:2', 3],
+  ])('is how many new shares there were for an old one: %s', (split, factor) => {
+    expect(splitFactor(split)).toBe(factor);
   });
 });
 

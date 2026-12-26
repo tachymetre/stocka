@@ -256,6 +256,105 @@ describe('the logarithmic scale', () => {
   });
 });
 
+describe('dividends and splits', () => {
+  const dividend = (index: number) => ({ index, dividend: 0.26, split: null });
+  const split = (index: number) => ({ index, dividend: null, split: '4:1' });
+  const everyQuarter = (bars: number) =>
+    Array.from({ length: Math.floor(bars / 63) }, (_, i) => dividend(63 * i + 10));
+  const inYear = { ...year, events: [...everyQuarter(150), split(150), ...[199, 260].map(dividend)] };
+  const inDecades = { ...decades, events: [...everyQuarter(12_000), split(12_005)] };
+  const letters = (context: FakeContext) => context.drawn.filter(({ text }) => /^[DS]$/.test(text));
+  /** The fine lines that stand for dividends when there is no room for letters. */
+  const ticks = (context: FakeContext, { eventY }: Scene) =>
+    context.drawn
+      .filter(({ kind, color }) => kind === 'fill' && color === COLORS.muted)
+      .flatMap(({ steps }) => steps)
+      .filter(([command, , y, , height]) => command === 'rect' && y < eventY! && y + height > eventY!);
+
+  it('have their letter in a circle, below the prices of their day', () => {
+    const { context, scene } = draw(inYear);
+    const found = letters(context);
+    expect(found.map(({ text }) => text).sort()).toEqual(['D', 'D', 'D', 'D', 'S']);
+    for (const { index, split } of inYear.events) {
+      const letter = found.find(({ x }) => Math.abs(x - xOf(scene, index)) < 1)!;
+      expect(letter.text).toBe(split ? 'S' : 'D');
+      expect(letter.y).toBeCloseTo(scene.eventY!, 0);
+    }
+    // Different from each other also without their colours, and without their letters.
+    const circles = (color: string) =>
+      context.drawn.filter(({ kind, steps }) => kind === 'fill' && steps[0]?.[0] === 'arc').filter((circle) => circle.color === color);
+    expect(circles(COLORS.surface)).toHaveLength(4);
+    expect(circles(COLORS.ink)).toHaveLength(1);
+    expect(ticks(context, scene)).toEqual([]);
+  });
+
+  it('are fine lines when there is no room for all the letters, except for splits', () => {
+    const { context, scene } = draw(inDecades);
+    expect(letters(context).map(({ text }) => text)).toEqual(['S']);
+    const lines = ticks(context, scene);
+    expect(lines).toHaveLength(inDecades.events.length - 1);
+    lines.forEach(([, x], i) => expect(Math.abs(x - xOf(scene, inDecades.events[i].index))).toBeLessThan(1.5));
+  });
+
+  it('look the same wherever someone is in the history, and only where they are', () => {
+    // Nothing was paid for a while in between.
+    const events = inDecades.events.filter(({ index }) => index < 4_000 || index > 8_000);
+    for (const from of [0, 3_000, 5_000, 7_500]) {
+      const { context, scene } = draw({ ...inDecades, events }, { view: { from, to: from + 4_000 } });
+      expect(letters(context)).toEqual([]);
+      const inside = events.filter(({ index }) => index >= from && index < from + 4_000);
+      // One more can stick out at each edge.
+      const spare = ticks(context, scene).length - inside.length;
+      expect(spare === 0 || spare === 1 || spare === 2).toBe(true);
+    }
+    const { context } = draw(inYear, { view: { from: 20, to: 60 } });
+    expect(letters(context)).toEqual([]);
+  });
+
+  it('leave everything else as it is', () => {
+    const texts = (data: ChartData) => draw(data).context.texts();
+    expect(texts(year).filter((text) => !texts(inYear).includes(text))).toEqual([]);
+  });
+
+  describe('under the crosshair', () => {
+    const point = (index: number, data: ChartData = inYear, input: Partial<SceneInput> = {}) => {
+      const scene = sceneOf(data, input);
+      const context = new FakeContext({ width: scene.width, height: scene.height });
+      drawCursor(context as unknown as CanvasRenderingContext2D, scene, { index, y: 50 });
+      return { context, scene };
+    };
+
+    it('are explained right above their mark', () => {
+      const { context, scene } = point(73);
+      const label = context.drawn.find(({ text }) => text === 'Dividend 0.26 USD')!;
+      expect(label.x).toBeCloseTo(xOf(scene, 73));
+      expect(label.y).toBeLessThan(scene.eventY! - 15);
+      expect(label.y).toBeGreaterThan(scene.eventY! - 30);
+      expect(point(150).context.texts()).toContain('Split 4:1');
+    });
+
+    it('get their letter back when they were only a line', () => {
+      expect(letters(point(73, inDecades).context).map(({ text }) => text)).toEqual(['D']);
+    });
+
+    it('keep their text inside of the chart', () => {
+      for (const index of [10, 260]) {
+        const { context, scene } = point(index, inYear, { view: { from: 9, to: 262 } });
+        const label = context.drawn.find(({ text }) => text === 'Dividend 0.26 USD')!;
+        const half = context.measureText(label.text).width / 2;
+        expect(label.x - half).toBeGreaterThan(0);
+        expect(label.x + half).toBeLessThan(scene.plotWidth);
+      }
+    });
+
+    it('say nothing on any other day, and nothing when they are out of sight', () => {
+      expect(point(74).context.texts().join()).not.toContain('Dividend');
+      const { context } = point(10, inYear, { view: { from: 100, to: 200 } });
+      expect(context.texts().join()).not.toContain('Dividend');
+    });
+  });
+});
+
 describe('comparing stocks', () => {
   const [MAIN, FIRST, SECOND] = COLORS.lines.map(({ color }) => color);
   const falling = year.time.length;
