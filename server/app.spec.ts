@@ -103,6 +103,35 @@ describe('GET /api/chart/:symbol', () => {
     expect(bars.t.length).toBeGreaterThan(11_000);
   });
 
+  describe('with dividends and splits', () => {
+    const day = (date: string) => Date.parse(date) / 86_400_000;
+    const eventsOf = async (path: string) => (await json<ChartResponse>(`/api/chart/${path}`)).events;
+
+    it('has all of them in the full history', async () => {
+      const { dividends, splits } = (await eventsOf('AAPL?range=max'))!;
+      expect(splits.map(([, ratio]) => ratio)).toEqual(['2:1', '2:1', '2:1', '7:1', '4:1']);
+      expect(splits[4][0]).toBe(day('2020-08-31'));
+      expect(dividends.length).toBeGreaterThan(90);
+      expect(dividends[0][1]).toBeLessThan(0.001);
+      expect(dividends.at(-1)).toEqual([day('2026-11-09'), 0.27]);
+    });
+
+    it('has only those of the time frame otherwise, also within a day', async () => {
+      const year = (await eventsOf('AAPL'))!;
+      expect([year.dividends.length, year.splits.length]).toEqual([4, 0]);
+      const [week, month] = await Promise.all([eventsOf('SPY?range=5d'), eventsOf('SPY?range=1mo')]);
+      expect(week!.dividends).toEqual([[day('2026-12-18'), 1.99]]);
+      expect(month).toEqual(week);
+      expect((await eventsOf('NODETAIL?range=1d'))!.dividends).toEqual([[day('2026-12-23'), 0.15]]);
+    });
+
+    it('does not even mention them when there are none', async () => {
+      for (const path of ['BTC-USD', 'BRK-A?range=max', 'AAPL?range=5d']) {
+        expect(await json(`/api/chart/${path}`)).not.toHaveProperty('events');
+      }
+    });
+  });
+
   it.each([
     ['an unknown symbol', '/api/chart/NOPE', 404, 'not_found'],
     ['a symbol with illegal characters', '/api/chart/A%20B', 400, 'bad_request'],

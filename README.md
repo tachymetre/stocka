@@ -10,7 +10,7 @@ It is built with [Angular](https://angular.dev/) 22 (zoneless, signals) and a sm
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/stock-dark.webp">
-  <img src="docs/stock-light.webp" alt="Apple's price chart over one year with the values of one day above it, zoom buttons, volume bars and a strip with the whole history">
+  <img src="docs/stock-light.webp" alt="Apple's price chart over one year with a mark for each dividend. Someone points at one of them and reads “Dividend 0.27 USD”, with the prices of that day above the chart, the volume below it, and a strip with the whole history">
 </picture>
 
 <sub>Real prices, on the evening of December 24, 2026.</sub>
@@ -63,6 +63,8 @@ npm run serve
 - **Linear or logarithmic scale.** On the second one, the same height is always the same change in
   percent. That keeps decades readable, and stocks that grew at very different speeds comparable.
 - **Indicators**: moving averages of 50 and 200 bars, and the relative strength index (RSI).
+- **Dividends and splits** as small marks below the prices, for the whole history. Point at one to
+  see what was paid, or how a stock was split.
 - **Zoom and move** with the wheel, by dragging, pinching, double-clicking, with buttons or the
   keyboard, or by moving the window in the strip that shows the whole history.
 - **Highs, lows and change** of whatever is visible, and all values of the day under the pointer.
@@ -100,8 +102,8 @@ Compared with the version before the rewrite, which drew SVG charts with D3 and 
 |                                                     | Before  | After   |
 | --------------------------------------------------- | ------- | ------- |
 | Start page on a slow phone, until it can be read    | 1160 ms | 280 ms  |
-| Download for the start page                         | 125 KB  | 72 KB   |
-| JavaScript and CSS after unpacking                  | 522 KB  | 216 KB  |
+| Download for the start page                         | 125 KB  | 74 KB   |
+| JavaScript and CSS after unpacking                  | 522 KB  | 220 KB  |
 | Show the full history (46 years, 12,000 days)       | 204 ms  | 20 ms   |
 | One step of zooming in the full history             | 52 ms   | 1.8 ms  |
 
@@ -165,6 +167,8 @@ the chart, like the table, only follows when zooming pauses.
 **Few requests, little data.** The server sends whole numbers and only the difference between one day
 and the next. That makes 12,000 days 130 KB instead of 270 KB, both compressed. Everything from six
 months up is cut from the same data, so switching between those time frames needs no request at all.
+Dividends and splits come along with the prices: 66 bytes for a year of Apple, and 0.5 KB for its
+full history.
 
 **Comparing stocks costs next to nothing.** Every stock comes in the same small answer as on its own
 page and stays in the same memory. The browser lays them on top of each other: for each bar of the
@@ -185,7 +189,7 @@ full histories of four stocks in the chart, so it is there within one frame. Not
 whoever has zoomed in, scrolled down the table or is dragging the chart right now stays where they
 are. Everybody who looks at the same stock shares one answer from Yahoo.
 
-**No library without a reason.** The whole application is 65 KB compressed. These are the things it
+**No library without a reason.** The whole application is 67 KB compressed. These are the things it
 does without, and what each of them added in an experiment (compressed):
 
 | Left out                    | Would have added | Instead                                       |
@@ -218,9 +222,9 @@ e2e/           end-to-end tests
 The browser never talks to Yahoo itself, because Yahoo does not allow requests from other websites.
 The server also makes the data easier to use: it removes gaps, duplicates and rounding errors,
 completes the latest day, which Yahoo leaves unfinished for hours after the closing bell, converts
-times to those of the exchange, and turns every failure into a message that makes sense. With charts
-within a day, it also says how far the exchange is from UTC. That is all the browser needs to compare
-New York with Tokyo or Bitcoin at the same moment.
+times to those of the exchange, sorts dividends and splits, and turns every failure into a message
+that makes sense. With charts within a day, it also says how far the exchange is from UTC. That is
+all the browser needs to compare New York with Tokyo or Bitcoin at the same moment.
 
 The colours of the four lines were calculated, not chosen by eye. Every pair of them can be told
 apart, in light and in dark mode, also with red-green colour blindness. The same is true for the
@@ -233,7 +237,7 @@ price below zero, like that of oil in April 2020, has no logarithm. The chart sh
 
 ## Tests
 
-`npm test` runs 800 tests in about ten seconds:
+`npm test` runs almost 900 tests in about ten seconds:
 
 - **Unit tests** for all calculations. Some of them do not check examples but rules, with a hundred
   or more random cases each: zooming never leaves the data, decoding returns what was encoded,
@@ -244,11 +248,11 @@ price below zero, like that of oil in April 2020, has no logarithm. The chart sh
   misbehaves: it hangs, breaks off in the middle of an answer, limits requests, sends HTML instead
   of data, and lets sessions expire.
 
-`npm run e2e` runs 250 tests in about two minutes, against the production build in a real browser.
-The first time, get that browser with `npx playwright install chromium`. For the live prices, the
-tests set the clock of the page to the trading hours of New York. The main flows were also compared
-in Firefox 162 and WebKitGTK 2.52, which shares its engine with Safari: every value on the page was
-the same.
+`npm run e2e` runs almost 270 tests in about two minutes, against the production build in a real
+browser. The first time, get that browser with `npx playwright install chromium`. For the live
+prices, the tests set the clock of the page to the trading hours of New York. The main flows were
+also compared in Firefox 162 and WebKitGTK 2.52, which shares its engine with Safari: every value on
+the page was the same.
 
 GitHub runs all of these tests for every pull request and every change of `master`, see
 [test.yml](.github/workflows/test.yml).
@@ -262,6 +266,7 @@ GitHub runs all of these tests for every pull request and every change of `maste
 | [chart](e2e/chart.spec.ts)                               | Time frames, every way to zoom and move, values, candles, both scales, dark mode  |
 | [compare](e2e/compare.spec.ts)                           | Several stocks in one chart: the same numbers as on their own pages, time zones   |
 | [indicators](e2e/indicators.spec.ts)                     | Averages and RSI, calculated again from the raw prices, and their menu            |
+| [events](e2e/events.spec.ts)                             | Dividends and splits: every mark against the raw data, by mouse and by keyboard   |
 | [downloads](e2e/downloads.spec.ts)                       | The contents of the CSV files                                                     |
 | [trouble](e2e/trouble.spec.ts)                           | Unknown symbols, attacks, outages, strange prices, answers in the wrong order     |
 | [phone](e2e/phone.spec.ts)                               | Touch gestures, narrow screens                                                    |

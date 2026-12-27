@@ -265,6 +265,41 @@ export class Stocka {
   }
 
   /**
+   * Where the marks of dividends and splits are on the page, from left to right. In the row between
+   * the prices and the volume, they are everything that is not background. Their colours do not
+   * matter, because some machines smooth the edges of letters with all colours of the rainbow.
+   */
+  async marks(): Promise<{ x: number; y: number }[]> {
+    const box = (await this.chart.boundingBox())!;
+    const marks = await this.chart.locator('canvas').first().evaluate((element) => {
+      const canvas = element as HTMLCanvasElement;
+      const ratio = canvas.width / canvas.clientWidth;
+      // The dates have 26 pixels, and the volume has 17% of what is above them.
+      const bottom = canvas.clientHeight - 26;
+      const middle = bottom - Math.round(bottom * 0.17) - 12;
+      const [width, height] = [canvas.width - Math.round(70 * ratio), Math.round(18 * ratio)];
+      const row = new OffscreenCanvas(width, height).getContext('2d')!;
+      row.drawImage(canvas, 0, Math.round(-(middle - 9) * ratio));
+      const { data } = row.getImageData(0, 0, width, height);
+      const isBackground = (i: number) =>
+        [0xff, 0xe7].some((shade) => [0, 1, 2].every((k) => Math.abs(data[i + k] - shade) < 3));
+
+      const found: { left: number; right: number }[] = [];
+      for (let x = 0; x < width; x++) {
+        let isEmpty = true;
+        for (let y = 0; y < height; y++) isEmpty &&= isBackground(4 * (y * width + x));
+        if (isEmpty) continue;
+        const last = found[found.length - 1];
+        // There can be a little room between a letter and the circle around it.
+        if (last && x - last.right <= 3 * ratio) last.right = x;
+        else found.push({ left: x, right: x });
+      }
+      return found.map(({ left, right }) => ({ x: (left + right + 1) / 2 / ratio, y: middle }));
+    });
+    return marks.map(({ x, y }) => ({ x: box.x + x, y: box.y + y }));
+  }
+
+  /**
    * How far below the top of the chart a line is, in pixels. The places are fractions of the width.
    */
   async lineAt(color: string, ...places: number[]): Promise<number[]> {
@@ -291,6 +326,34 @@ export class Stocka {
       const hash = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(image));
       return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
     });
+  }
+
+  /**
+   * Counts how many pixels of the chart look different after something has happened. Leaves out what
+   * nobody can see, because browsers do not always round in the same way.
+   */
+  async visibleChanges(action: () => Promise<unknown>): Promise<number> {
+    const canvas = this.chart.locator('canvas').first();
+    const read = (element: Element) => {
+      const { width, height } = element as HTMLCanvasElement;
+      const copy = new OffscreenCanvas(width, height).getContext('2d')!;
+      copy.drawImage(element as HTMLCanvasElement, 0, 0);
+      return copy.getImageData(0, 0, width, height).data;
+    };
+    const before = await canvas.evaluateHandle(read);
+    await action();
+    const after = await canvas.evaluateHandle(read);
+    return this.page.evaluate(
+      ([before, after]) => {
+        let count = 0;
+        for (let i = 0; i < before.length; i += 4) {
+          const isSame = [0, 1, 2].every((k) => Math.abs(before[i + k] - after[i + k]) < 8);
+          if (!isSame) count++;
+        }
+        return before.length === after.length ? count : Infinity;
+      },
+      [before, after] as const,
+    );
   }
 
   /** Dates of the first and last visible bar. */

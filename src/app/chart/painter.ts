@@ -1,5 +1,7 @@
 import { formatBarTime, formatCompact, formatPrice } from '../shared/format';
 import { bucketSize, decimate } from './decimate';
+import { describeEvent } from './events';
+import type { BarEvent } from './events';
 import { STRENGTH_NAME } from './indicators';
 import { formatAxisPercent, spreadOut } from './labels';
 import { logTicks, niceFloor, priceTicks } from './price-axis';
@@ -20,6 +22,12 @@ const FONT_SIZE = 11;
 const PRICE_TICK_GAP = 44;
 const TIME_TICK_GAP = 64;
 const TAG_HEIGHT = 18;
+/** The circle around the letter of a dividend or a split. */
+const MARK_SIZE = 15;
+/** What is left of a dividend when there is no room for all the letters. */
+const TICK_HEIGHT = 8;
+/** Closer together, they would turn into a solid bar. */
+const TICK_GAP = 3;
 /** Many traders call a stock oversold below the first, and overbought above the second. */
 const STRENGTH_LEVELS = [30, 70];
 
@@ -64,6 +72,7 @@ export function drawPlot(context: Context, scene: Scene, axis: TimeAxis): void {
   // The main stock comes last, on top of the others, unless it has been drawn already.
   for (const line of linesOf(scene).reverse()) drawLine(context, scene, line);
   drawReference(context, scene);
+  drawEvents(context, scene);
   drawStrength(context, scene);
   context.restore();
 
@@ -214,6 +223,11 @@ function yOfStrength({ strengthTop, strengthBottom }: Scene, value: number): num
   return strengthBottom - (value / 100) * (strengthBottom - strengthTop);
 }
 
+/** Where the group of bars at the left edge begins, when so many of them are drawn as one. */
+function firstGroup({ view, data: { anchor } }: Scene, size: number): number {
+  return anchor + Math.floor((view.from - anchor) / size) * size;
+}
+
 /** Rising bars are hollow and falling ones solid, so that the colour is not the only difference. */
 function drawCandles(context: Context, scene: Scene): void {
   const { theme, ratio, view, barWidth } = scene;
@@ -227,15 +241,16 @@ function drawCandles(context: Context, scene: Scene): void {
   const up = new Path2D();
   const down = new Path2D();
   const end = Math.min(close.length, Math.ceil(view.to));
-  for (let start = Math.floor(view.from / size) * size; start < end; start += size) {
+  for (let start = firstGroup(scene, size); start < end; start += size) {
+    const oldest = Math.max(0, start);
     const stop = Math.min(close.length, start + size);
-    let highest = high[start];
-    let lowest = low[start];
-    for (let i = start + 1; i < stop; i++) {
+    let highest = high[oldest];
+    let lowest = low[oldest];
+    for (let i = oldest + 1; i < stop; i++) {
       if (high[i] > highest) highest = high[i];
       if (low[i] < lowest) lowest = low[i];
     }
-    const first = open[start];
+    const first = open[oldest];
     const last = close[stop - 1];
     const rising = last >= first;
     const path = rising ? up : down;
@@ -276,7 +291,7 @@ function drawVolume(context: Context, scene: Scene): void {
   context.fillStyle = theme.volume;
   context.beginPath();
   const end = Math.min(volume.length, Math.ceil(view.to));
-  for (let start = Math.floor(view.from / size) * size; start < end; start += size) {
+  for (let start = firstGroup(scene, size); start < end; start += size) {
     const stop = Math.min(volume.length, start + size);
     let highest = 0;
     for (let i = start; i < stop; i++) if (volume[i] > highest) highest = volume[i];
@@ -296,6 +311,52 @@ function drawVolumeLabel(context: Context, scene: Scene): void {
   context.fillStyle = theme.muted;
   context.textAlign = 'left';
   context.fillText(formatCompact(value), plotWidth + LABEL_GAP * ratio, y);
+}
+
+/**
+ * Dividends come four times a year, so a few decades have no room for all their letters. Then
+ * there is a fine line for each. Splits are rare, and always worth a letter.
+ */
+function drawEvents(context: Context, scene: Scene): void {
+  const { data, theme, ratio, textRatio, plotWidth, eventY, hasLetters } = scene;
+  if (eventY === null) return;
+  const size = MARK_SIZE * textRatio;
+  const line = Math.max(1, Math.round(ratio));
+  const height = Math.round(TICK_HEIGHT * textRatio);
+
+  const marks: BarEvent[] = [];
+  let free = -Infinity;
+  context.beginPath();
+  for (const event of data.events) {
+    const x = xOf(scene, event.index);
+    if (x < -size || x > plotWidth + size) continue;
+    if (hasLetters || event.split !== null) {
+      marks.push(event);
+    } else if (x >= free) {
+      context.rect(Math.round(x - line / 2), Math.round(eventY - height / 2), line, height);
+      free = x + TICK_GAP * ratio;
+    }
+  }
+  context.fillStyle = theme.muted;
+  context.fill();
+  // Splits come last, on top of dividends from the weeks around them.
+  marks.sort((a, b) => Number(a.split !== null) - Number(b.split !== null));
+  for (const event of marks) drawMark(context, scene, event, event.split !== null);
+}
+
+function drawMark(context: Context, scene: Scene, event: BarEvent, isSolid: boolean): void {
+  const { theme, ratio, textRatio, eventY } = scene;
+  const x = xOf(scene, event.index);
+  context.beginPath();
+  context.arc(x, eventY!, (MARK_SIZE / 2) * textRatio, 0, 2 * Math.PI);
+  context.fillStyle = isSolid ? theme.ink : theme.surface;
+  context.fill();
+  context.strokeStyle = isSolid ? theme.surface : theme.muted;
+  context.lineWidth = ratio;
+  context.stroke();
+  context.fillStyle = isSolid ? theme.surface : theme.ink;
+  context.textAlign = 'center';
+  context.fillText(event.split === null ? 'D' : 'S', x, eventY!);
 }
 
 function drawReference(context: Context, scene: Scene): void {
@@ -353,7 +414,8 @@ function drawTag(
 
 /** The crosshair has a canvas of its own, so that moving it never redraws the chart. */
 export function drawCursor(context: Context, scene: Scene, cursor: Cursor | null): void {
-  const { theme, ratio, width, height, plotWidth, priceBottom, strengthTop, strengthBottom, data } = scene;
+  const { theme, ratio, textRatio, width, height, plotWidth, data } = scene;
+  const { priceBottom, eventY, strengthTop, strengthBottom } = scene;
   context.clearRect(0, 0, width, height);
   if (!cursor) return;
 
@@ -383,8 +445,15 @@ export function drawCursor(context: Context, scene: Scene, cursor: Cursor | null
       drawDot(context, scene, x, yOf(scene, valueOf(plotLine, index)), plotLine.color);
     }
     if (data.strength) drawDot(context, scene, x, yOfStrength(scene, data.strength[index]), 0);
+    const event = data.events.find((event) => event.index === index);
+    if (event) {
+      drawMark(context, scene, event, true);
+      const top = eventY! - (MARK_SIZE / 2 + 4 + TAG_HEIGHT) * textRatio;
+      drawNote(context, scene, x, top, describeEvent(event, data));
+    }
   }
-  drawTimeTag(context, scene, x, formatBarTime(data.bars.time[index], data.intraday));
+  const time = formatBarTime(data.bars.time[index], data.intraday);
+  drawNote(context, scene, x, strengthBottom + 4 * textRatio, time);
 }
 
 function drawDot(context: Context, { theme, ratio }: Scene, x: number, y: number, color: number): void {
@@ -398,18 +467,18 @@ function drawDot(context: Context, { theme, ratio }: Scene, x: number, y: number
   context.stroke();
 }
 
-function drawTimeTag(context: Context, scene: Scene, x: number, label: string): void {
-  const { theme, ratio, textRatio, plotWidth, strengthBottom } = scene;
-  const labelWidth = context.measureText(label).width + 2 * LABEL_GAP * ratio;
-  const labelX = Math.min(Math.max(x - labelWidth / 2, 0), plotWidth - labelWidth);
+/** A text on the line of the crosshair, or next to it at the edges of the chart. */
+function drawNote(context: Context, scene: Scene, x: number, top: number, text: string): void {
+  const { theme, ratio, textRatio, plotWidth } = scene;
+  const width = context.measureText(text).width + 2 * LABEL_GAP * ratio;
+  const left = Math.min(Math.max(x - width / 2, 0), plotWidth - width);
   context.fillStyle = theme.ink;
   context.beginPath();
-  const labelY = strengthBottom + 4 * textRatio;
-  context.roundRect(labelX, labelY, labelWidth, TAG_HEIGHT * textRatio, 3 * ratio);
+  context.roundRect(left, top, width, TAG_HEIGHT * textRatio, 3 * ratio);
   context.fill();
   context.fillStyle = theme.surface;
   context.textAlign = 'center';
-  context.fillText(label, labelX + labelWidth / 2, labelY + (TAG_HEIGHT / 2) * textRatio);
+  context.fillText(text, left + width / 2, top + (TAG_HEIGHT / 2) * textRatio);
 }
 
 /** The whole history in a narrow strip. */

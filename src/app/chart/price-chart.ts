@@ -25,6 +25,7 @@ import {
 } from '../shared/format';
 import type { ChartData, ChartStyle } from './chart-data';
 import { ChartEngine } from './chart-engine';
+import { describeEvent } from './events';
 import { INDICATORS, STRENGTH_NAME, withIndicators } from './indicators';
 import type { Indicator } from './indicators';
 import { changeAt, changeUntil, describeOthers, summarizeRange } from './summary';
@@ -49,9 +50,13 @@ const NO_DATA: ChartData = {
   bars: createBars(0),
   time: new Float64Array(),
   intraday: false,
+  anchor: 0,
+  currency: '',
   decimals: 2,
   reference: null,
   previousClose: null,
+  events: [],
+  canHaveEvents: false,
   compared: [],
   averages: [],
   strength: null,
@@ -193,7 +198,8 @@ interface Reading {
     <div class="chart-strip" aria-hidden="true"></div>
     <p id="chart-help" class="chart-help">
       Scroll or pinch to zoom, drag to move, double-click to reset. With the keyboard: arrow keys,
-      <kbd>+</kbd>, <kbd>−</kbd> and <kbd>0</kbd>.
+      <kbd>+</kbd>, <kbd>−</kbd> and <kbd>0</kbd>. Shift with an arrow key leads to the next
+      dividend or split.
     </p>
   `,
 })
@@ -280,11 +286,13 @@ export class PriceChart {
     ];
   });
 
-  protected readonly spoken = computed(() =>
-    this.readings()
-      .map(({ label, value }) => `${label} ${value}`)
-      .join(', '),
-  );
+  /** The chart has a label of its own for events, so only those who listen need them here. */
+  protected readonly spoken = computed(() => {
+    const [when, ...prices] = this.readings().map(({ label, value }) => `${label} ${value}`);
+    const data = this.calculated()?.data;
+    const event = data?.events.find(({ index }) => index === this.cursor());
+    return [when, ...(event ? [describeEvent(event, data!)] : []), ...prices].join(', ');
+  });
 
   readonly #element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   #engine: ChartEngine | null = null;

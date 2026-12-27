@@ -47,7 +47,7 @@ const day = (time: number) => new Date(time * 1000).toISOString().slice(0, 10);
 const previousCloses = new Map<string, number | null>();
 
 async function chart(symbol: string, dataset: Dataset, minimum: number, maximum = Infinity): Promise<string> {
-  const { quote, bars: encoded } = normalizeChart(await yahoo.chart(symbol, dataset));
+  const { quote, bars: encoded, events } = normalizeChart(await yahoo.chart(symbol, dataset));
   const bars = decodeBars(encoded);
   const count = bars.time.length;
   expect(quote.symbol === symbol, `answered for ${quote.symbol}`);
@@ -66,7 +66,19 @@ async function chart(symbol: string, dataset: Dataset, minimum: number, maximum 
       expect(quote[field] !== null, `no ${field}`);
     }
   }
-  return `${count} bars from ${day(bars.time[0])} to ${day(bars.time[count - 1])}, ${quote.price} ${quote.currency}`;
+  const paid = events ? `, ${events.dividends.length} dividends, ${events.splits.length} splits` : '';
+  return `${count} bars from ${day(bars.time[0])} to ${day(bars.time[count - 1])}, ${quote.price} ${quote.currency}${paid}`;
+}
+
+/** The splits of Apple, which will never change, and roughly the dividends that go with them. */
+async function events(): Promise<string> {
+  const { dividends = [], splits = [] } = normalizeChart(await yahoo.chart('AAPL', 'max')).events ?? {};
+  const ratios = splits.map(([, ratio]) => ratio);
+  expect(ratios.join().startsWith('2:1,2:1,2:1,7:1,4:1'), `splits ${ratios}`);
+  expect(dividends.length >= 93, `${dividends.length} dividends`);
+  const [date, amount] = dividends[dividends.length - 1];
+  expect(amount > 0.1 && amount < 5, `the last dividend is ${amount}`);
+  return `${splits.length} splits, ${dividends.length} dividends, the last one ${amount} on ${day(date * 86_400)}`;
 }
 
 await check('AAPL, 1 day', () => chart('AAPL', '1d', 1, 391));
@@ -74,6 +86,7 @@ await check('AAPL, 5 days', () => chart('AAPL', '5d', 100, 400));
 await check('AAPL, 1 month', () => chart('AAPL', '1mo', 300, 700));
 await check('AAPL, 1 year', () => chart('AAPL', '1y', 240, 266));
 await check('AAPL, full history', () => chart('AAPL', 'max', 11_000));
+await check('dividends and splits', events);
 await check('index', () => chart('^GSPC', '1y', 240, 266));
 await check('cryptocurrency', () => chart('BTC-USD', '1y', 360, 367));
 await check('currency', () => chart('EURUSD=X', '1y', 250, 270));

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
+import type { ChartResponse } from '../shared/api';
 import { expect, test } from './stocka';
 
 /** Clicks one of the download buttons and reads the file that comes out. */
@@ -41,8 +42,8 @@ test('saves the prices that the chart shows', async ({ page, stocka }) => {
   await stocka.expectQuote('Apple Inc.', '273.55');
   const year = await download(page, 'Price history');
   expect(year.name).toBe('AAPL_history_2025-12-23_2026-12-23.csv');
-  expect(year.lines[0]).toBe('"date","open","high","low","close","volume"');
-  expect(year.lines[1]).toBe('"2026-12-23",276.99,278.45,271.38,273.55,59554756');
+  expect(year.lines[0]).toBe('"date","open","high","low","close","volume","dividend","split"');
+  expect(year.lines[1]).toBe('"2026-12-23",276.99,278.45,271.38,273.55,59554756,,');
   expect(year.lines).toHaveLength(1 + 262);
 
   await stocka.button('Zoom in').click();
@@ -50,6 +51,21 @@ test('saves the prices that the chart shows', async ({ page, stocka }) => {
   const zoomed = await download(page, 'Price history');
   expect(zoomed.name).toBe('AAPL_history_2026-05-08_2026-12-23.csv');
   expect(zoomed.lines).toEqual(year.lines.slice(0, 1 + 164));
+});
+
+test('saves dividends and splits as numbers', async ({ page, stocka }) => {
+  await stocka.open('/?symbol=AAPL&range=max');
+  await stocka.expectQuote('Apple Inc.', '273.55');
+  await expect(stocka.value('Range')).toHaveText('Dec 12, 1980 – Dec 23, 2026');
+  const { lines } = await download(page, 'Price history');
+  const answer = await page.request.get('/api/chart/AAPL?range=max');
+  const { dividends, splits } = ((await answer.json()) as ChartResponse).events!;
+  const dateOf = (day: number) => JSON.stringify(new Date(day * 86_400_000).toISOString().slice(0, 10));
+  const rows = lines.slice(1).map((line) => line.split(','));
+  const column = (index: number) =>
+    rows.filter((row) => row[index] !== '').map((row) => [row[0], Number(row[index])]).reverse();
+  expect(column(6)).toEqual(dividends.map(([day, amount]) => [dateOf(day), amount]));
+  expect(column(7)).toEqual(splits.map(([day], i) => [dateOf(day), [2, 2, 2, 7, 4][i]]));
 });
 
 test('saves the prices of all compared stocks', async ({ page, stocka }) => {
@@ -66,7 +82,9 @@ test('saves the indicators in the chart', async ({ page, stocka }) => {
   await stocka.expectQuote('Apple Inc.', '273.55');
   await stocka.showIndicators('Moving average (200)', 'Relative strength (14)');
   const { lines } = await download(page, 'Price history');
-  expect(lines[0]).toBe('"date","open","high","low","close","volume","MA 200","RSI 14"');
+  expect(lines[0]).toBe(
+    '"date","open","high","low","close","volume","dividend","split","MA 200","RSI 14"',
+  );
   const [average, strength] = lines[1].split(',').slice(-2).map(Number);
   await expect(stocka.value('MA 200')).toHaveText(average.toFixed(2));
   await expect(stocka.value('RSI 14')).toHaveText(strength.toFixed(1));

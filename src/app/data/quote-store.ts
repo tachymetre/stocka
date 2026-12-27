@@ -1,9 +1,10 @@
 import { Injector, Service, afterNextRender, computed, inject, signal } from '@angular/core';
 import { SYMBOL_PATTERN, normalizeSymbol } from '../../../shared/api';
 import type { Dataset, Quote, QuoteDetails, SearchMatch } from '../../../shared/api';
-import { appendBars } from '../../../shared/bars';
+import { appendBars, firstBarAt } from '../../../shared/bars';
 import type { Bars, ClockOffsets } from '../../../shared/bars';
 import type { ChartData } from '../chart/chart-data';
+import { mergeEvents, placeEvents } from '../chart/events';
 import {
   DEFAULT_TIME_FRAME,
   datasetFor,
@@ -77,7 +78,8 @@ export class QuoteStore {
     if (!chart || this.comparison.symbols().length === 0) return chart;
     const { data, lookup, offsets } = chart;
     const compared = this.comparison.linesFor(data, lookup.frame, offsets);
-    return { ...chart, data: { ...data, compared } };
+    // What happened to only one of them would raise more questions than it answers.
+    return { ...chart, data: { ...data, compared, events: [], canHaveEvents: false } };
   });
   readonly details = this.#details.asReadonly();
   /** Why there is nothing to show for the symbol. */
@@ -301,7 +303,13 @@ export class QuoteStore {
     }
     const all = own?.bars ?? (full ? appendBars(full.bars, recent.bars) : recent.bars);
     const isBehind = quote.time > (own ?? recent).quote.time;
-    const data = toChartData(frame, isBehind ? endWith(quote, all) : all, quote);
+    const since = recent.bars.time[0] ?? Infinity;
+    const events = own ? own.events : mergeEvents(full?.events, recent.events, since);
+    const data = {
+      ...toChartData(frame, isBehind ? endWith(quote, all) : all, quote),
+      anchor: firstBarAt(all.time, since),
+      events: placeEvents(events, all.time),
+    };
     const view = viewportFor(frame, data.time);
     this.#chart.set({ lookup, data, view, sources, offsets: own?.offsets });
     if (!isUpdate) this.#measure(startedAt);
@@ -418,9 +426,13 @@ function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {
     bars,
     time: frame === '1d' ? withRestOfDay(bars.time, quote.session, Date.now() / 1000) : bars.time,
     intraday,
+    currency: quote.currency,
     decimals: quote.decimals,
     reference: frame === '1d' ? quote.previousClose : null,
     previousClose: isLastOfToday ? quote.previousClose : null,
+    anchor: 0,
+    events: [],
+    canHaveEvents: ['EQUITY', 'ETF', 'MUTUALFUND'].includes(quote.type),
     compared: [],
     averages: [],
     strength: null,

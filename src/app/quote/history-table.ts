@@ -1,5 +1,6 @@
 import { Component, computed, effect, input, signal } from '@angular/core';
 import { firstBarAt } from '../../../shared/bars';
+import { splitFactor } from '../chart/events';
 import { STRENGTH_NAME } from '../chart/indicators';
 import type { Excerpt } from '../chart/price-chart';
 import { changeAt } from '../chart/summary';
@@ -156,7 +157,7 @@ export class HistoryTable {
   protected save(): void {
     const chart = this.excerpt()?.chart;
     if (!chart) return;
-    const { bars, intraday, compared, averages, strength } = chart.data;
+    const { bars, intraday, events, compared, averages, strength } = chart.data;
     const { first, end } = this.#range();
     const others = compared.flatMap(({ symbol, close }) => (close ? [{ symbol, close }] : []));
     const symbols = others.map(({ symbol }) => symbol);
@@ -166,12 +167,26 @@ export class HistoryTable {
       const iso = new Date(bars.time[index] * 1000).toISOString();
       return intraday ? iso.slice(0, 16).replace('T', ' ') : iso.slice(0, 10);
     };
-    const names = more.map(({ symbol }) => symbol);
+    const names = [
+      ...(events.length > 0 ? ['dividend', 'split'] : []),
+      ...more.map(({ symbol }) => symbol),
+    ];
+    const eventAt = new Map(events.map((event) => [event.index, event]));
+    // Eight decimals are enough for the cheapest coin, and leave out the noise of dividing.
+    const round = (value: number) => (Number.isNaN(value) ? null : Number(value.toFixed(8)));
     const rows: Cell[][] = [['date', 'open', 'high', 'low', 'close', 'volume', ...names]];
     for (let i = end - 1; i >= first; i--) {
-      // Eight decimals are enough for the cheapest coin, and leave out the noise of dividing.
-      const values = more.map(({ close }) => (Number.isNaN(close[i]) ? null : Number(close[i].toFixed(8))));
-      rows.push([stamp(i), bars.open[i], bars.high[i], bars.low[i], bars.close[i], bars.volume[i], ...values]);
+      const { dividend = null, split } = eventAt.get(i) ?? {};
+      rows.push([
+        stamp(i),
+        bars.open[i],
+        bars.high[i],
+        bars.low[i],
+        bars.close[i],
+        bars.volume[i],
+        ...(events.length > 0 ? [dividend, split ? round(splitFactor(split)) : null] : []),
+        ...more.map(({ close }) => round(close[i])),
+      ]);
     }
     const days = [stamp(first), stamp(end - 1)].map((text) => text.slice(0, 10));
     const stocks = [chart.lookup.symbol, ...symbols].join('_');

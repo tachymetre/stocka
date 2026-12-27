@@ -10,6 +10,7 @@ import type {
   Quote,
   QuoteDetails,
   SearchMatch,
+  StockEvents,
 } from '../../shared/api';
 import { at, barsAt, tradingMinutes, weekdays } from './sample-bars';
 
@@ -140,9 +141,15 @@ export class FakeServer {
     return new Response(lines.map((line) => `${JSON.stringify(line)}\n`).join(''));
   }
 
-  chart(quote: Quote, dataset: Dataset, bars: Bars, offsets?: ClockOffsets): void {
+  chart(
+    quote: Quote,
+    dataset: Dataset,
+    bars: Bars,
+    offsets?: ClockOffsets,
+    events?: StockEvents,
+  ): void {
     const encoded = encodeBars(bars, 60, 10 ** quote.decimals);
-    const body: ChartResponse = { quote, bars: encoded, offsets };
+    const body: ChartResponse = { quote, bars: encoded, offsets, events };
     this.answer(chartUrl(quote.symbol, dataset), body);
   }
 

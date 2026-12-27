@@ -297,6 +297,26 @@ describe('update', () => {
     expect(overlay().texts()[1]).toBe(label[1]);
   });
 
+  it('does not change the width of the plot because of other digits', () => {
+    const priced = (from: string, price: number) =>
+      chartData(barsAt(weekdays(from, '2026-12-23'), (i) => ({ close: i === 0 ? price : 100 })));
+    const width = () => {
+      const [first, second] = plot().drawn.findLast(({ kind }) => kind === 'stroke')!.steps;
+      return second[1] - first[1];
+    };
+    const count = recent.time.length;
+    engine.setData(priced('2025-12-23', 111.11), { from: 0, to: count });
+    const before = width();
+    engine.update(priced('2006-12-22', 388.88));
+    expect(width()).toBeCloseTo(before);
+  });
+
+  it('has room for the volume next to a price with a single digit', () => {
+    show(chartData(barsAt(weekdays('2026-06-01', '2026-12-23'), () => ({ close: 7, volume: 6e8 })), { decimals: 0 }));
+    const label = plot().drawn.find(({ text }) => text === '500M')!;
+    expect(label.x + plot().measureText(label.text).width).toBeLessThan(800);
+  });
+
   it('still resets to the time frame, and can now zoom out further', () => {
     engine.setData(recent, { from: 0, to: recent.time.length });
     engine.update(full);
@@ -458,6 +478,82 @@ describe('crosshair', () => {
     show(year);
     hover(300);
     show(chartData(barsAt(weekdays('2026-06-01', '2026-12-23'))));
+    expect(cursor()).toBeNull();
+  });
+});
+
+describe('dividends and splits', () => {
+  const events = [20, 83, 146, 209].map((index) => ({ index, dividend: 0.26, split: null }));
+  const paying = chartData(year.bars, { events, canHaveEvents: true });
+  /** Where the letter of an event is, from the left and from the top. */
+  const letterAt = (position: number) => plot().drawn.filter(({ text }) => text === 'D')[position];
+  const note = () => overlay().texts().find((text) => text.startsWith('Dividend'));
+
+  it('catch the crosshair when someone points at them, or right next to them', () => {
+    show(paying);
+    const { x, y } = letterAt(1);
+    hover(x + 9, y + 3);
+    nextFrame();
+    expect(cursor()).toBe(83);
+    expect(note()).toBe('Dividend 0.26 USD');
+    // With a finger, too, which has no hover.
+    host.dispatchEvent(new PointerEvent('pointerdown', { clientX: letterAt(2).x - 9, clientY: y }));
+    expect(cursor()).toBe(146);
+  });
+
+  it('leave the crosshair alone everywhere else', () => {
+    show(paying);
+    const { x, y } = letterAt(1);
+    hover(x + 9, y - 60);
+    expect(cursor()).toBe(86);
+    hover(x + 30, y);
+    nextFrame();
+    expect(cursor()).toBe(93);
+    expect(note()).toBeUndefined();
+  });
+
+  it('are where they are drawn, also after zooming and moving', () => {
+    engine.setData(paying, { from: 60, to: 160 });
+    wheel(-120, 300);
+    nextFrame();
+    const { x, y } = letterAt(0);
+    hover(x, y);
+    expect(cursor()).toBe(83);
+  });
+
+  it('can be reached one after the other with Shift and an arrow key', () => {
+    const SHIFT = { shiftKey: true };
+    show(paying);
+    const jump = (key: string) => {
+      press(key, SHIFT);
+      return cursor();
+    };
+    // Begins with the newest one, like all other keys.
+    expect([jump('ArrowLeft'), jump('ArrowLeft'), jump('ArrowRight')]).toEqual([209, 146, 209]);
+    expect(note()).toBe('Dividend 0.26 USD');
+    expect(jump('ArrowRight')).toBe(209);
+    press('Home');
+    expect([jump('ArrowRight'), jump('ArrowLeft')]).toEqual([20, 20]);
+    expect(press('ArrowLeft', SHIFT).defaultPrevented).toBe(true);
+    // Without Shift, it is one day as always.
+    press('ArrowRight');
+    expect(cursor()).toBe(21);
+  });
+
+  it('come into view when the keyboard leads to them', () => {
+    engine.setData(paying, { from: 170, to: 200 });
+    press('ArrowRight', { shiftKey: true });
+    expect(cursor()).toBe(209);
+    expect(view().to).toBeGreaterThanOrEqual(210);
+    engine.setData(paying, { from: 170, to: 200 });
+    press('ArrowLeft', { shiftKey: true });
+    expect(cursor()).toBe(146);
+    expect(view().from).toBeLessThanOrEqual(146);
+  });
+
+  it('do nothing in a chart without any', () => {
+    show(year);
+    press('ArrowLeft', { shiftKey: true });
     expect(cursor()).toBeNull();
   });
 });

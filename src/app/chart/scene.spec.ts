@@ -2,7 +2,7 @@ import { COLORS } from '../../testing/fake-canvas';
 import { barsAt, chartData, comparedLine, weekdays } from '../../testing/sample-bars';
 import type { SampleBar } from '../../testing/sample-bars';
 import type { ChartData } from './chart-data';
-import { createScene, valueAt, valueOf, xOf, yOf } from './scene';
+import { createScene, eventAt, valueAt, valueOf, xOf, yOf } from './scene';
 import type { SceneInput } from './scene';
 
 const times = weekdays('2026-12-01', '2026-12-23');
@@ -94,6 +94,63 @@ describe('createScene', () => {
       axisWidth: 50,
     });
     expect(scene.high).toBeGreaterThan(scene.low);
+  });
+
+  describe('with dividends and splits', () => {
+    const events = [5, 6, 12].map((index) => ({ index, dividend: 0.26, split: null }));
+    const bar = () => ({ close: 100, volume: 10 });
+    const large = { theme: { ...COLORS, textScale: 2 } };
+
+    it('has a row for them between the prices and the volume', () => {
+      const [without, scene] = [sceneOf(bar), sceneOf(bar, { events, canHaveEvents: true })];
+      expect(without.eventY).toBeNull();
+      expect(scene.volumeTop).toBe(without.volumeTop);
+      expect(scene.eventY! - scene.priceBottom).toBeGreaterThanOrEqual(20);
+      expect(scene.volumeTop - scene.eventY!).toBe(scene.eventY! - scene.priceBottom);
+    });
+
+    it('has it above the dates when there is no volume', () => {
+      const scene = sceneOf(() => ({ close: 100 }), { events, canHaveEvents: true });
+      expect(scene.volumeTop).toBe(scene.volumeBottom);
+      expect(scene.volumeBottom - scene.eventY!).toBe(scene.eventY! - scene.priceBottom);
+    });
+
+    it('never changes its layout, neither while zooming nor when older events arrive', () => {
+      const scene = sceneOf(bar, { events, canHaveEvents: true });
+      const elsewhere = sceneOf(bar, { events, canHaveEvents: true }, { view: { from: 0, to: 4 } });
+      expect(elsewhere.priceBottom).toBe(scene.priceBottom);
+      // Tesla was split years ago, but the first answer only knows the last one.
+      const early = sceneOf(bar, { canHaveEvents: true });
+      expect([early.priceBottom, early.eventY]).toEqual([scene.priceBottom, scene.eventY]);
+    });
+
+    it('makes more room for large text', () => {
+      const [scene, larger] = [{}, large].map((input) => sceneOf(bar, { canHaveEvents: true }, input));
+      const rowOf = ({ volumeTop, priceBottom }: typeof scene) => volumeTop - priceBottom;
+      expect(rowOf(larger)).toBeGreaterThan(1.5 * rowOf(scene));
+    });
+
+    it('finds the one that is closest to the pointer, within a target of 24 pixels', () => {
+      const scene = sceneOf(bar, { events, canHaveEvents: true });
+      const y = scene.eventY!;
+      const [first, second] = [xOf(scene, 5), xOf(scene, 6)];
+      // Everything is twice as large here, because there are two device pixels for one of CSS.
+      expect(second - first).toBeGreaterThan(48);
+      const at = (x: number, y: number) => eventAt(scene, x, y)?.index;
+      expect([at(first, y), at(first + 24, y), at(first + 26, y)]).toEqual([5, 5, undefined]);
+      expect([at(second - 24, y), at(second, y + 24), at(second, y - 25)]).toEqual([6, 6, undefined]);
+      expect(eventAt(sceneOf(bar), first, y)).toBeNull();
+      // With 17 bars on 900 pixels, there is no room for doubt. With many more, there is.
+      const crowded = sceneOf(bar, { events, canHaveEvents: true }, { width: 220 });
+      const between = (xOf(crowded, 5) + xOf(crowded, 6)) / 2;
+      expect(eventAt(crowded, between - 1, crowded.eventY!)!.index).toBe(5);
+      expect(eventAt(crowded, between + 1, crowded.eventY!)!.index).toBe(6);
+    });
+
+    it('is easier to hit for those who need large text', () => {
+      const scene = sceneOf(bar, { events, canHaveEvents: true }, large);
+      expect(eventAt(scene, xOf(scene, 12) + 48, scene.eventY!)!.index).toBe(12);
+    });
   });
 
   describe('on a logarithmic scale', () => {

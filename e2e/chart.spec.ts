@@ -316,6 +316,27 @@ test.describe('the table below', () => {
 });
 
 test.describe('the picture', () => {
+  for (const symbol of ['AAPL', 'MSFT', '7203.T', 'BRK-A', 'BTC-USD']) {
+    test(`of a year stays the same when the rest of the history arrives: ${symbol}`, async ({
+      page,
+      stocka,
+    }) => {
+      const release = await stocka.hold('**/api/chart/*?range=max');
+      await stocka.open(`/?symbol=${symbol}`);
+      await expect(stocka.value('Range')).toHaveText('Dec 23, 2025 – Dec 23, 2026');
+      await page.waitForLoadState('load');
+      const strip = stocka.strip.locator('canvas').first();
+      const drawStrip = () => strip.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+      const before = await drawStrip();
+      const changes = await stocka.visibleChanges(async () => {
+        release();
+        await expect.poll(drawStrip).not.toBe(before);
+      });
+      // Only the first two columns of pixels: the line at the left edge has a day to come from now.
+      expect(changes).toBeLessThan(1_000);
+    });
+  }
+
   const size = (element: Element) => {
     const canvas = element as HTMLCanvasElement;
     return { drawn: canvas.width, needed: Math.round(canvas.clientWidth * devicePixelRatio) };
