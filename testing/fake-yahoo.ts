@@ -415,6 +415,8 @@ export interface FakeYahoo {
   readonly requests: string[];
   /** From now on, this is the latest price of a stock. */
   trade(symbol: string, price: number): void;
+  /** From now on, nobody finds this stock any more. */
+  delist(symbol: string): void;
   /** Makes the current crumb invalid, as happens after a while with the real one. */
   expireCrumb(): void;
   /** From now on nobody gets a crumb, which is how Yahoo treats clients it does not trust. */
@@ -425,6 +427,7 @@ export function createFakeYahoo(): FakeYahoo {
   const requests: string[] = [];
   const failedOnce = new Set<string>();
   const trades = new Map<string, number>();
+  const delisted = new Set<string>();
   let crumbNumber = 1;
   let isRefusing = false;
 
@@ -482,7 +485,7 @@ export function createFakeYahoo(): FakeYahoo {
       json(response, 200, search(url.searchParams.get('q') ?? ''));
     } else if (resource === 'chart') {
       if (misbehave(symbol, response)) return;
-      if (!instrument) return notFound(response);
+      if (!instrument || delisted.has(symbol)) return notFound(response);
       if (!instrument.intraday && url.searchParams.get('range') === '1d') {
         const { symbol, name, to } = instrument;
         json(response, 200, withoutRows({ symbol, longName: name, regularMarketPrice: to, dataGranularity: '1d' }));
@@ -506,6 +509,7 @@ export function createFakeYahoo(): FakeYahoo {
     server: createServer(handle),
     requests,
     trade: (symbol, price) => void trades.set(symbol, price),
+    delist: (symbol) => void delisted.add(symbol),
     expireCrumb: () => void crumbNumber++,
     refuseSessions: () => void (isRefusing = true),
   };

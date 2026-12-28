@@ -177,8 +177,9 @@ years. Drawing four full histories instead of one adds 0.6 ms per frame. Indicat
 the browser as well: both averages and the RSI of 46 years take 0.3 ms.
 
 **Nobody waits twice.** The browser and the server each remember what they have seen, show it at
-once, and refresh it in the background. When ten people ask for the same stock at the same time,
-Yahoo is asked once. A remembered answer leaves the server in less than half a millisecond.
+once, and refresh it in the background. While Yahoo is out of reach, the server shows the last prices
+it knows, for up to a day. When ten people ask for the same stock at the same time, Yahoo is asked
+once. A remembered answer leaves the server in less than half a millisecond.
 
 **Live prices stay out of the way.** One second after it has opened, and then every 15 seconds, a
 page asks for news about what it shows and what is traded right now: 2 to 3 KB for a stock, 2 KB for
