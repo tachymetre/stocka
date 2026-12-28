@@ -143,6 +143,8 @@ describe('GET /api/chart/:symbol', () => {
     ['the minute bars of a fund, which are empty', '/api/chart/VFIAX?range=1d', 404, 'not_found'],
     ['a time frame that Yahoo refuses', '/api/chart/E422?range=1d', 404, 'not_found'],
     ['a stock that was delisted long ago', '/api/chart/GONE', 404, 'not_found'],
+    ['a time from which Yahoo has nothing', '/api/chart/EPAST', 404, 'not_found'],
+    ['a request that Yahoo does not understand', '/api/chart/E400', 502, 'upstream'],
     ['a Yahoo outage', '/api/chart/E500', 502, 'upstream'],
     ['HTML instead of JSON', '/api/chart/EHTML', 502, 'upstream'],
     ['JSON in an unknown shape', '/api/chart/ESHAPE', 502, 'upstream'],

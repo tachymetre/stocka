@@ -447,6 +447,11 @@ export function createFakeYahoo(): FakeYahoo {
     // Yahoo keeps minute bars for a month, and refuses to look further back.
     else if (symbol === 'E422') {
       json(response, 422, { chart: { result: null, error: { code: 'Unprocessable Entity', description: '1m data not available' } } });
+    } else if (symbol === 'EPAST') {
+      json(response, 400, { chart: { result: null, error: { code: 'Bad Request', description: "Data doesn't exist for startDate = 1, endDate = 2" } } });
+    } else if (symbol === 'E400') {
+      // What would happen to every symbol if Yahoo changed its API.
+      json(response, 400, { chart: { result: null, error: { code: 'Bad Request', description: 'Invalid input - interval=1d is not supported.' } } });
     } else if (symbol === 'E429') json(response, 429, 'Too Many Requests', { 'retry-after': '1' });
     else if (/^EHANG\d*$/.test(symbol)) return true;
     else if (symbol === 'ESTALL') response.writeHead(200).write('{"chart":{"result":[');
