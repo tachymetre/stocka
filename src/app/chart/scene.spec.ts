@@ -278,6 +278,14 @@ describe('createScene', () => {
       expect(values(sceneOf(rising, day, { view: { from: 8, to: 17 } }), 8)).toEqual([0, 0]);
     });
 
+    it('compares a year with the last close of the year before', () => {
+      const compared = [comparedLine('MSFT', doubling)];
+      const view = { from: 8, to: 17 };
+      const scene = sceneOf(rising, { compared, yearStart: 8 }, { view });
+      expect(scene.lines.map((line) => valueOf(line, 7))).toEqual([0, 0]);
+      expect(values(scene, 8)[1]).toBeCloseTo((100 * doubling[8]) / doubling[7] - 100);
+    });
+
     it('starts a younger stock with its first price', () => {
       const young = doubling.map((price, i) => (i < 10 ? NaN : price));
       const scene = sceneOf(rising, { compared: [comparedLine('NEW', young)] });

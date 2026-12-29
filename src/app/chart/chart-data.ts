@@ -44,6 +44,11 @@ export interface ChartData {
   /** The close before the first bar, drawn as a dashed line to compare with. For one-day charts. */
   readonly reference: number | null;
   /**
+   * The first bar of the year, in a chart of the year to date. A change from there counts from the
+   * close before it, also for compared stocks: the first day belongs to the year as well.
+   */
+  readonly yearStart: number | null;
+  /**
    * What the headline compares the last bar with, if that is the day of the current price. The bar
    * before may be another: Yahoo leaves out days for a while, and currencies have other closes.
    */

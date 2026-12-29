@@ -31,6 +31,20 @@ describe('summarizeRange', () => {
     expect(summarizeRange(day, { from: 1, to: 5 })!.change).toBeCloseTo(105 / 110 - 1);
   });
 
+  it('counts a year from the last close of the year before', () => {
+    const year = chartData(bars, { yearStart: 2 });
+    expect(summarizeRange(year, { from: 2, to: 5 })!.change).toBeCloseTo(105 / 110 - 1);
+    // Any other part speaks for itself.
+    expect(summarizeRange(year, { from: 1, to: 5 })!.change).toBeCloseTo(105 / 110 - 1);
+    expect(summarizeRange(year, { from: 0, to: 5 })!.change).toBeCloseTo(0.05);
+    expect(summarizeRange(year, { from: 3, to: 5 })!.change).toBeCloseTo(105 / 120 - 1);
+  });
+
+  it('counts the first year of a stock from its first price', () => {
+    const year = chartData(bars, { yearStart: 0 });
+    expect(summarizeRange(year, { from: 0, to: 5 })!.change).toBeCloseTo(0.05);
+  });
+
   it('knows no percentage of nothing, or of less', () => {
     // Yahoo rounds the first prices of some coins to 0, and in April 2020, oil cost less than that.
     for (const first of [0, -37.63]) {
@@ -54,16 +68,18 @@ describe('changeUntil', () => {
       for (const view of [{ from: 0, to: 5 }, { from: 1, to: 4 }]) {
         const line = { close: bars.close, reference };
         const summary = summarizeRange(chartData(bars, { reference }), view)!;
-        expect(changeUntil(view.to - 1, line, view)).toBe(summary.change);
+        expect(changeUntil(view.to - 1, line, view, null)).toBe(summary.change);
       }
     }
   });
 
   it('begins with the first price of a younger stock', () => {
     const line = { close: young, reference: null };
-    expect(changeUntil(4, line, { from: 0, to: 5 })).toBeCloseTo(0.5);
-    expect(changeUntil(1, line, { from: 0, to: 5 })).toBeNull();
-    expect(changeUntil(1, line, { from: 0, to: 2 })).toBeNull();
+    expect(changeUntil(4, line, { from: 0, to: 5 }, null)).toBeCloseTo(0.5);
+    expect(changeUntil(1, line, { from: 0, to: 5 }, null)).toBeNull();
+    expect(changeUntil(1, line, { from: 0, to: 2 }, null)).toBeNull();
+    // It did not trade in the year before, either.
+    expect(changeUntil(4, line, { from: 1, to: 5 }, 1)).toBeCloseTo(0.5);
   });
 });
 

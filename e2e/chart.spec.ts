@@ -1,3 +1,5 @@
+import type { ChartResponse } from '../shared/api';
+import { decodeBars } from '../shared/bars';
 import { expect, test } from './stocka';
 
 test.beforeEach(async ({ page, stocka }) => {
@@ -34,6 +36,17 @@ test.describe('time frames', () => {
       await expect.poll(() => stocka.fingerprint()).toBe(before);
     });
   }
+
+  test('the year to date counts from the last close of the year before', async ({ page, stocka }) => {
+    const answer = await page.request.get('/api/chart/AAPL?range=1y');
+    const { bars } = (await answer.json()) as ChartResponse;
+    const { time, close } = decodeBars(bars);
+    const before = close[time.findLastIndex((day) => day < Date.UTC(2026, 0, 1) / 1000)];
+    const change = Math.abs(close[close.length - 1] / before - 1) * 100;
+    await stocka.button('YTD').click();
+    await expect(stocka.value('Range')).toHaveText('Jan 1, 2026 – Dec 23, 2026');
+    await expect(stocka.value('Change')).toContainText(`${change.toFixed(2)}%`);
+  });
 
   test('from six months up they need no request, not even a connection', async ({ context, stocka }) => {
     await context.setOffline(true);
@@ -124,6 +137,18 @@ test.describe('zooming', () => {
 });
 
 test.describe('moving through time', () => {
+  test('the crosshair stays under the pointer when the chart moves sideways', async ({ page, stocka }) => {
+    const { x, y } = await stocka.pointOnChart(0.4);
+    await page.mouse.move(x, y);
+    const before = await stocka.value('Date').innerText();
+    await page.mouse.wheel(-400, 0);
+    await expect(stocka.value('Date')).not.toHaveText(before);
+    const day = await stocka.value('Date').innerText();
+    // Pointing there again makes no difference.
+    await page.mouse.move(x, y + 1);
+    await expect(stocka.value('Date')).toHaveText(day);
+  });
+
   test('dragging pulls older days into view', async ({ page, stocka }) => {
     const year = await stocka.range();
     const start = await stocka.pointOnChart(0.3);

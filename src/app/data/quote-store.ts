@@ -8,8 +8,10 @@ import { mergeEvents, placeEvents } from '../chart/events';
 import {
   DEFAULT_TIME_FRAME,
   datasetFor,
+  firstBarOfYear,
   isDaily,
   viewportFor,
+  withNextDays,
   withRestOfDay,
 } from '../chart/time-frame';
 import type { TimeFrame } from '../chart/time-frame';
@@ -420,15 +422,17 @@ function isSameDay(a: number, b: number): boolean {
 function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {
   // Funds have one price per day, also in the short time frames.
   const intraday = !isDaily(frame) && bars.time.some((time) => time % DAY !== 0);
+  const yearStart = frame === 'ytd' ? firstBarOfYear(bars.time) : null;
   const isLastOfToday = !intraday && bars.time.at(-1) === Math.floor(quote.time / DAY) * DAY;
   return {
     symbol: quote.symbol,
     bars,
-    time: frame === '1d' ? withRestOfDay(bars.time, quote.session, Date.now() / 1000) : bars.time,
+    time: slotsFor(frame, bars.time, quote.session),
     intraday,
     currency: quote.currency,
     decimals: quote.decimals,
     reference: frame === '1d' ? quote.previousClose : null,
+    yearStart,
     previousClose: isLastOfToday ? quote.previousClose : null,
     anchor: 0,
     events: [],
@@ -437,6 +441,12 @@ function toChartData(frame: TimeFrame, bars: Bars, quote: Quote): ChartData {
     averages: [],
     strength: null,
   };
+}
+
+/** What a chart has room for along its axis: its bars, and maybe some that are still to come. */
+function slotsFor(frame: TimeFrame, time: Float64Array, session: Quote['session']): Float64Array {
+  if (frame === '1d') return withRestOfDay(time, session, Date.now() / 1000);
+  return frame === 'ytd' ? withNextDays(time, firstBarOfYear(time)) : time;
 }
 
 function sameItems(a: readonly unknown[], b: readonly unknown[]): boolean {

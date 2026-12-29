@@ -8,7 +8,7 @@ import { WIDEST_PERCENT, WIDEST_VOLUME } from './labels';
 import { Navigator } from './navigator';
 import { drawCursor, drawPlot, setFont } from './painter';
 import type { Cursor } from './painter';
-import { createScene, eventAt } from './scene';
+import { createScene, eventAt, movedTo } from './scene';
 import type { Scene } from './scene';
 import { readTheme } from './theme';
 import type { Theme } from './theme';
@@ -187,7 +187,7 @@ export class ChartEngine implements GestureTarget {
     }
     const [x, y] = [point.x * this.#ratio, point.y * this.#ratio];
     // Nobody could hit the exact day of a dividend when there are decades in the chart.
-    const event = this.#scene && eventAt(this.#scene, x, y);
+    const event = this.#scene && eventAt(movedTo(this.#scene, this.#view), x, y);
     // In the empty hours of a running day the latest bar answers.
     const index = Math.min(Math.max(Math.floor(this.#barAt(point.x)), 0), bars - 1);
     this.#setCursor({ index: event?.index ?? index, y });

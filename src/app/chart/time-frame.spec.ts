@@ -3,9 +3,11 @@ import { at, tradingMinutes, weekdays } from '../../testing/sample-bars';
 import {
   TIME_FRAMES,
   datasetFor,
+  firstBarOfYear,
   isDaily,
   parseTimeFrame,
   viewportFor,
+  withNextDays,
   withRestOfDay,
 } from './time-frame';
 import type { TimeFrame } from './time-frame';
@@ -77,6 +79,45 @@ describe('time frames', () => {
     [null, '1y'],
   ])('reads %j from the address bar as %s', (value, expected) => {
     expect(parseTimeFrame(value)).toBe(expected);
+  });
+});
+
+describe('withNextDays', () => {
+  const daysOf = (time: Float64Array) =>
+    [...time].map((day) => new Date(day * 1000).toISOString().slice(0, 10));
+  /** What the year to date shows on a day, with every slot along the axis. */
+  const shownOn = (days: readonly number[]) => {
+    const bars = Float64Array.from(days);
+    const time = withNextDays(bars, firstBarOfYear(bars));
+    const { from, to } = viewportFor('ytd', time);
+    return daysOf(time.slice(from, to));
+  };
+
+  it('leaves room for the next trading days when a year has just begun', () => {
+    expect(shownOn(weekdays('2026-01-05', '2027-01-04'))).toEqual([
+      '2027-01-01',
+      '2027-01-04',
+      '2027-01-05',
+      '2027-01-06',
+      '2027-01-07',
+      '2027-01-08',
+      '2027-01-11',
+      '2027-01-12',
+    ]);
+  });
+
+  it('knows that some markets are open on weekends', () => {
+    const days = Array.from({ length: 12 }, (_, i) => at('2026-12-22') + i * 86_400);
+    expect(shownOn(days)).toHaveLength(8);
+    expect(shownOn(days).slice(0, 4)).toEqual(['2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04']);
+  });
+
+  it('changes nothing later in the year, or without older days to hide', () => {
+    expect(withNextDays(times, firstBarOfYear(times))).toBe(times);
+    const young = Float64Array.from(weekdays('2026-12-21', '2026-12-23'));
+    expect(withNextDays(young, 0)).toBe(young);
+    const none = new Float64Array(0);
+    expect(withNextDays(none, firstBarOfYear(none))).toBe(none);
   });
 });
 
