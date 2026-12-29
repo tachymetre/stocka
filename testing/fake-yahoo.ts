@@ -415,6 +415,8 @@ export interface FakeYahoo {
   readonly requests: string[];
   /** From now on, this is the latest price of a stock. */
   trade(symbol: string, price: number): void;
+  /** From now on, nobody finds this stock any more. */
+  delist(symbol: string): void;
   /** Makes the current crumb invalid, as happens after a while with the real one. */
   expireCrumb(): void;
   /** From now on nobody gets a crumb, which is how Yahoo treats clients it does not trust. */
@@ -425,6 +427,7 @@ export function createFakeYahoo(): FakeYahoo {
   const requests: string[] = [];
   const failedOnce = new Set<string>();
   const trades = new Map<string, number>();
+  const delisted = new Set<string>();
   let crumbNumber = 1;
   let isRefusing = false;
 
@@ -447,6 +450,11 @@ export function createFakeYahoo(): FakeYahoo {
     // Yahoo keeps minute bars for a month, and refuses to look further back.
     else if (symbol === 'E422') {
       json(response, 422, { chart: { result: null, error: { code: 'Unprocessable Entity', description: '1m data not available' } } });
+    } else if (symbol === 'EPAST') {
+      json(response, 400, { chart: { result: null, error: { code: 'Bad Request', description: "Data doesn't exist for startDate = 1, endDate = 2" } } });
+    } else if (symbol === 'E400') {
+      // What would happen to every symbol if Yahoo changed its API.
+      json(response, 400, { chart: { result: null, error: { code: 'Bad Request', description: 'Invalid input - interval=1d is not supported.' } } });
     } else if (symbol === 'E429') json(response, 429, 'Too Many Requests', { 'retry-after': '1' });
     else if (/^EHANG\d*$/.test(symbol)) return true;
     else if (symbol === 'ESTALL') response.writeHead(200).write('{"chart":{"result":[');
@@ -477,7 +485,7 @@ export function createFakeYahoo(): FakeYahoo {
       json(response, 200, search(url.searchParams.get('q') ?? ''));
     } else if (resource === 'chart') {
       if (misbehave(symbol, response)) return;
-      if (!instrument) return notFound(response);
+      if (!instrument || delisted.has(symbol)) return notFound(response);
       if (!instrument.intraday && url.searchParams.get('range') === '1d') {
         const { symbol, name, to } = instrument;
         json(response, 200, withoutRows({ symbol, longName: name, regularMarketPrice: to, dataGranularity: '1d' }));
@@ -501,6 +509,7 @@ export function createFakeYahoo(): FakeYahoo {
     server: createServer(handle),
     requests,
     trade: (symbol, price) => void trades.set(symbol, price),
+    delist: (symbol) => void delisted.add(symbol),
     expireCrumb: () => void crumbNumber++,
     refuseSessions: () => void (isRefusing = true),
   };

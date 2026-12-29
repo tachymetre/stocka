@@ -83,6 +83,7 @@ test.describe('input that makes no sense', () => {
 
 test.describe('when Yahoo has a bad day', () => {
   for (const [symbol, message] of [
+    ['E400', 'Yahoo did not understand the request.'],
     ['E500', 'Yahoo answered with status 500.'],
     ['EHTML', 'Yahoo sent a response that is not JSON.'],
     ['ESHAPE', 'Yahoo sent a chart in an unexpected format.'],

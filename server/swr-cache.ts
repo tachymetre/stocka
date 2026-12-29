@@ -3,9 +3,11 @@ export interface CachePolicy {
   readonly freshMs: number;
   /** After that, still served at once while a refresh runs in the background. */
   readonly staleMs: number;
+  /** Whether a value that is even older is better than this failure to get a new one. */
+  readonly survives?: (error: unknown, ageMs: number) => boolean;
 }
 
-export type CacheState = 'hit' | 'stale' | 'miss';
+export type CacheState = 'hit' | 'stale' | 'miss' | 'fallback';
 
 interface Entry<T> {
   readonly value: T;
@@ -47,7 +49,12 @@ export class SwrCache<T> {
         return { value: entry.value, state: 'stale' };
       }
     }
-    return { value: await this.#load(key, load), state: 'miss' };
+    try {
+      return { value: await this.#load(key, load), state: 'miss' };
+    } catch (error) {
+      if (!entry || !policy.survives?.(error, this.#now() - entry.storedAt)) throw error;
+      return { value: entry.value, state: 'fallback' };
+    }
   }
 
   #load(key: string, load: () => Promise<T>): Promise<T> {

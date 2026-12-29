@@ -60,6 +60,9 @@ const DETAIL_MODULES = [
 /** How long to leave Yahoo alone after it says 429 without naming a time. */
 const DEFAULT_COOL_DOWN_MS = 30_000;
 
+/** `1m data not available for startTime=…`, `Data doesn't exist for startDate = …`, `No data found, …` */
+const NO_SUCH_DATA = /\bno (\w+ )?data\b|\bdata (not available|doesn)/i;
+
 /**
  * Talks to the JSON endpoints behind finance.yahoo.com.
  *
@@ -151,10 +154,20 @@ export class YahooClient {
   }
 
   async #parse(response: Response): Promise<unknown> {
-    // 400 and 422 are how Yahoo says "no such bars", for example minute data of a mutual fund.
-    if (response.status === 404 || response.status === 400 || response.status === 422) {
+    if (response.status === 404) {
       await response.body?.cancel();
-      throw new ApiError('not_found', 'Yahoo has no data for this symbol.');
+      throw noData();
+    }
+    // Yahoo uses these for "no such bars", for example minute data of a mutual fund, but also for
+    // requests that it does not understand. If its API changes, no symbol is to blame for that.
+    if (response.status === 400 || response.status === 422) {
+      const reason = await response.text().catch((cause: unknown) => {
+        throw connectionError(cause);
+      });
+      if (NO_SUCH_DATA.test(reason)) throw noData();
+      // Only `npm run check:live` shows the cause.
+      const cause = new Error(reason.slice(0, 300));
+      throw new ApiError('upstream', 'Yahoo did not understand the request.', { cause });
     }
     if (!response.ok) {
       await response.body?.cancel();
@@ -212,6 +225,10 @@ function connectionError(cause: unknown): ApiError {
   return cause instanceof DOMException && cause.name === 'TimeoutError'
     ? new ApiError('timeout', 'Yahoo took too long to answer.', { cause })
     : new ApiError('upstream', 'Yahoo could not be reached.', { cause });
+}
+
+function noData(): ApiError {
+  return new ApiError('not_found', 'Yahoo has no data for this symbol.');
 }
 
 function rateLimited(): ApiError {

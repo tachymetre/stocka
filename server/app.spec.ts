@@ -143,6 +143,8 @@ describe('GET /api/chart/:symbol', () => {
     ['the minute bars of a fund, which are empty', '/api/chart/VFIAX?range=1d', 404, 'not_found'],
     ['a time frame that Yahoo refuses', '/api/chart/E422?range=1d', 404, 'not_found'],
     ['a stock that was delisted long ago', '/api/chart/GONE', 404, 'not_found'],
+    ['a time from which Yahoo has nothing', '/api/chart/EPAST', 404, 'not_found'],
+    ['a request that Yahoo does not understand', '/api/chart/E400', 502, 'upstream'],
     ['a Yahoo outage', '/api/chart/E500', 502, 'upstream'],
     ['HTML instead of JSON', '/api/chart/EHTML', 502, 'upstream'],
     ['JSON in an unknown shape', '/api/chart/ESHAPE', 502, 'upstream'],
@@ -272,6 +274,43 @@ describe('caching', () => {
     expect(response.headers.get('content-encoding')).toBe(expected);
     expect(response.headers.get('vary')).toBe('accept-encoding');
     expect(((await response.json()) as ChartResponse).quote.symbol).toBe('AAPL');
+  });
+});
+
+describe('while Yahoo is out of reach', () => {
+  const HOUR = 3_600_000;
+
+  it('shows the last known prices and key figures for a day', async () => {
+    const paths = ['/api/chart/AAPL', '/api/details/AAPL', '/api/overview?symbols=AAPL'];
+    const before = await Promise.all(paths.map(async (path) => (await get(path)).text()));
+    close(yahoo.server);
+    clock += 23 * HOUR;
+    const answers = await Promise.all(paths.map((path) => get(path)));
+    expect(answers.map(({ status }) => status)).toEqual([200, 200, 200]);
+    expect(answers[0].headers.get('server-timing')).toContain('cache;desc=fallback');
+    expect(await Promise.all(answers.map((answer) => answer.text()))).toEqual(before);
+
+    clock += HOUR;
+    expect((await get('/api/chart/AAPL')).status).toBe(502);
+  });
+
+  it('has new prices again as soon as Yahoo has', async () => {
+    const url = '/api/chart/AAPL';
+    await get(url);
+    clock += HOUR;
+    yahoo.trade('AAPL', 274.1);
+    // From now on, Yahoo refuses everything for a second.
+    await get('/api/chart/E429');
+    expect((await get(url)).headers.get('server-timing')).toContain('cache;desc=fallback');
+    clock += 1_001;
+    expect((await json<ChartResponse>(url)).quote.price).toBe(274.1);
+  });
+
+  it('does not hide that a stock is gone', async () => {
+    await get('/api/chart/NEWCO');
+    yahoo.delist('NEWCO');
+    clock += HOUR;
+    expect((await get('/api/chart/NEWCO')).status).toBe(404);
   });
 });
 

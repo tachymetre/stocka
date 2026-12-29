@@ -11,12 +11,17 @@ import { normalizeChart, normalizeDetails, normalizeSearch } from './yahoo/norma
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** The last known prices say when they are from. That is better than none, unless a stock is gone. */
+const survives = (error: unknown, ageMs: number) =>
+  error instanceof ApiError && error.code !== 'not_found' && ageMs < DAY;
 
 /** Prices go stale quickly, but an old answer now beats a new one in half a second. */
 const POLICY = {
-  chart: { freshMs: 30 * SECOND, staleMs: 10 * MINUTE },
-  details: { freshMs: 5 * MINUTE, staleMs: HOUR },
-  search: { freshMs: 24 * HOUR, staleMs: 24 * HOUR },
+  chart: { freshMs: 30 * SECOND, staleMs: 10 * MINUTE, survives },
+  details: { freshMs: 5 * MINUTE, staleMs: HOUR, survives },
+  search: { freshMs: DAY, staleMs: DAY },
 } satisfies Record<string, CachePolicy>;
 
 /**

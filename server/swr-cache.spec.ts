@@ -61,6 +61,32 @@ describe('SwrCache', () => {
     expect((await cache.get('a', policy, async () => 'back')).value).toBe('back');
   });
 
+  describe('with values that survive some failures', () => {
+    const survives = vi.fn((error: unknown, ageMs: number) => ageMs < 5000 && String(error).includes('down'));
+    const lasting = { ...policy, survives };
+    const failWith = (message: string) => async () => Promise.reject(new Error(message));
+    beforeEach(() => cache.get('a', lasting, async () => 'old'));
+
+    it('returns to them when a new value cannot be had', async () => {
+      time = 4999;
+      expect(await cache.get('a', lasting, failWith('down'))).toEqual({ value: 'old', state: 'fallback' });
+      // It never counts as new, so the next caller asks again.
+      expect(await cache.get('a', lasting, async () => 'new')).toEqual({ value: 'new', state: 'miss' });
+    });
+
+    it('passes on the failure when they are too old, or when it is of another kind', async () => {
+      time = 4999;
+      await expect(cache.get('a', lasting, failWith('gone'))).rejects.toThrow('gone');
+      time = 5000;
+      await expect(cache.get('a', lasting, failWith('down'))).rejects.toThrow('down');
+    });
+
+    it('does not offer them to those who want nothing old', async () => {
+      time = 2000;
+      await expect(cache.get('a', policy, failWith('down'))).rejects.toThrow('down');
+    });
+  });
+
   it('drops the least recently used entry when full', async () => {
     for (const key of ['a', 'b', 'c']) await cache.get(key, policy, async () => key);
     await cache.get('a', policy, async () => 'unused');
