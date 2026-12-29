@@ -192,6 +192,11 @@ export function xOf(scene: Scene, index: number): number {
   return (index + 0.5 - scene.view.from) * scene.barWidth;
 }
 
+/** The same scene after the chart has moved sideways, but before it is drawn again. */
+export function movedTo(scene: Scene, view: Viewport): Scene {
+  return { ...scene, view, barWidth: scene.plotWidth / (view.to - view.from) };
+}
+
 /** What someone points at in the row with dividends and splits, in device pixels. */
 export function eventAt(scene: Scene, x: number, y: number): BarEvent | null {
   const { data, eventY, textRatio } = scene;

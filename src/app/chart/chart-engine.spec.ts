@@ -474,6 +474,27 @@ describe('crosshair', () => {
     expect(cursor()).toBe(59);
   });
 
+  it('stays under the pointer when the chart moves below it', () => {
+    engine.setData(year, { from: 100, to: 200 });
+    hover(400);
+    const before = cursor()!;
+    const slide = (deltaX: number) =>
+      host.dispatchEvent(new WheelEvent('wheel', { deltaX, clientX: 400, cancelable: true }));
+    slide(-200);
+    nextFrame();
+    const moved = cursor()!;
+    expect(moved).toBeLessThan(before - 10);
+    hover(400);
+    expect(cursor()).toBe(moved);
+    // At the end of the history, zooming out cannot keep the same bar there.
+    slide(10_000);
+    wheel(400);
+    nextFrame();
+    const zoomed = cursor()!;
+    hover(400);
+    expect(cursor()).toBe(zoomed);
+  });
+
   it('disappears when other data is shown', () => {
     show(year);
     hover(300);
@@ -519,6 +540,16 @@ describe('dividends and splits', () => {
     const { x, y } = letterAt(0);
     hover(x, y);
     expect(cursor()).toBe(83);
+  });
+
+  it('are not looked for where they were before the chart moved', () => {
+    engine.setData(paying, { from: 60, to: 160 });
+    const { x, y } = letterAt(0);
+    hover(x, y);
+    expect(cursor()).toBe(83);
+    const init = { deltaX: 200, clientX: x, clientY: y, cancelable: true };
+    host.dispatchEvent(new WheelEvent('wheel', init));
+    expect(cursor()).toBeGreaterThan(90);
   });
 
   it('can be reached one after the other with Shift and an arrow key', () => {

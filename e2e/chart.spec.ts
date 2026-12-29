@@ -124,6 +124,18 @@ test.describe('zooming', () => {
 });
 
 test.describe('moving through time', () => {
+  test('the crosshair stays under the pointer when the chart moves sideways', async ({ page, stocka }) => {
+    const { x, y } = await stocka.pointOnChart(0.4);
+    await page.mouse.move(x, y);
+    const before = await stocka.value('Date').innerText();
+    await page.mouse.wheel(-400, 0);
+    await expect(stocka.value('Date')).not.toHaveText(before);
+    const day = await stocka.value('Date').innerText();
+    // Pointing there again makes no difference.
+    await page.mouse.move(x, y + 1);
+    await expect(stocka.value('Date')).toHaveText(day);
+  });
+
   test('dragging pulls older days into view', async ({ page, stocka }) => {
     const year = await stocka.range();
     const start = await stocka.pointOnChart(0.3);

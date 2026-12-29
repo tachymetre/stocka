@@ -57,6 +57,8 @@ export function trackGestures(
         Math.abs(dx) > Math.abs(dy)
           ? target.dragBy(-dx)
           : target.zoomAt(Math.exp(dy * (event.ctrlKey ? PINCH_SPEED : WHEEL_SPEED)), positionOf(event).x);
+      // The pointer stays where it is, but there is another bar below it.
+      if (changed) target.pointAt(positionOf(event));
       // At the limits the page scrolls instead.
       if (changed || event.ctrlKey) event.preventDefault();
     },
@@ -80,7 +82,10 @@ export function trackGestures(
       event.preventDefault();
       const pinch = event as PinchEvent;
       // On an iPhone, the fingers are pointers as well, and those are already taken care of.
-      if (pressed.size === 0) target.zoomAt(scale / pinch.scale, positionOf(pinch).x);
+      if (pressed.size === 0) {
+        const point = positionOf(pinch);
+        if (target.zoomAt(scale / pinch.scale, point.x)) target.pointAt(point);
+      }
       scale = pinch.scale;
     },
     { signal },

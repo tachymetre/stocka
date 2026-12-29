@@ -53,6 +53,25 @@ describe('wheel', () => {
     expect(target.zoomAt).not.toHaveBeenCalled();
   });
 
+  it('points at what has moved under the pointer', () => {
+    wheel({ deltaX: 40, clientX: 300, clientY: 60 });
+    const [point] = target.pointAt.mock.lastCall!;
+    expect(point!.x).toBe(200);
+    expect(target.pointAt.mock.invocationCallOrder[0]).toBeGreaterThan(
+      target.dragBy.mock.invocationCallOrder[0],
+    );
+    wheel({ deltaY: 100, clientX: 340, clientY: 60 });
+    expect(target.pointAt.mock.lastCall![0]!.x).toBe(240);
+  });
+
+  it('leaves the crosshair alone when the page scrolls instead', () => {
+    target.dragBy.mockReturnValue(false);
+    target.zoomAt.mockReturnValue(false);
+    wheel({ deltaX: 40 });
+    wheel({ deltaY: 100 });
+    expect(target.pointAt).not.toHaveBeenCalled();
+  });
+
   it('reads the line units of Firefox', () => {
     wheel({ deltaY: 3, deltaMode: WheelEvent.DOM_DELTA_LINE });
     const lines = target.zoomAt.mock.lastCall![0];
