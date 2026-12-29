@@ -72,6 +72,24 @@ describe('comparing stocks', () => {
     expect(address()).toBe('?symbol=AAPL&compare=MSFT');
   });
 
+  it.each([
+    ['msft goog', ['MSFT', 'GOOG']],
+    [' MSFT,GOOG, msft ', ['MSFT', 'GOOG']],
+    ['aapl msft', ['MSFT']],
+    ['msft & goog', ['MSFT', 'GOOG']],
+    ['msft goog spy nvda', ['MSFT', 'GOOG', 'SPY']],
+  ])('reads %j like the same text in a link', async (text, symbols) => {
+    store.compareWith(text);
+    await settle();
+    expect(compared().map(({ symbol }) => symbol)).toEqual(symbols);
+    expect(compared().every(({ close }) => close !== null)).toBe(true);
+    expect(address()).toBe(`?symbol=AAPL&compare=${symbols.join('+')}`);
+
+    store.openLocation();
+    expect(store.comparison.symbols()).toEqual(symbols);
+    for (const symbol of symbols) expect(server.countOf(chartUrl(symbol, '1y'))).toBe(1);
+  });
+
   it('has room for three others', () => {
     for (const symbol of ['MSFT', 'GOOG', 'SPY', 'NVDA']) store.compareWith(symbol);
     expect(store.comparison.symbols()).toEqual(['MSFT', 'GOOG', 'SPY']);

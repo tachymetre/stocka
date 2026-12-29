@@ -16,8 +16,12 @@ export function readLookup(query: string): Lookup | null {
 
 /** The other stocks in the chart. Spaces separate them, and those look like `+` in an address. */
 export function readCompared(query: string): string[] {
-  const symbols = new URLSearchParams(query).get('compare') ?? '';
-  return symbols.split(/[\s,]+/).map(normalizeSymbol).filter(Boolean);
+  return readSymbols(new URLSearchParams(query).get('compare') ?? '');
+}
+
+/** A list of symbols, typed or from a link. The `&` of a company name alone is not one of them. */
+export function readSymbols(text: string): string[] {
+  return text.split(/[\s,]+/).map(normalizeSymbol).filter((symbol) => /\w/.test(symbol));
 }
 
 export function lookupUrl({ symbol, frame }: Lookup, compared: readonly string[] = []): string {
