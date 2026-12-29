@@ -113,6 +113,14 @@ test.describe('looking up a stock', () => {
     await expect(stocka.field).toHaveValue('GOOG');
   });
 
+  test('by the name that everyone uses, although the company has another', async ({ page, stocka }) => {
+    await stocka.open();
+    await page.keyboard.type('google');
+    await expect(stocka.suggestions).toHaveText([/GOOG\s*Alphabet Inc\./]);
+    await stocka.suggestions.first().click();
+    await stocka.expectQuote('Alphabet Inc.', '311.04');
+  });
+
   test('Enter means what was typed, even if the mouse rests on a suggestion', async ({ page, stocka }) => {
     await stocka.open();
     const box = (await stocka.field.boundingBox())!;

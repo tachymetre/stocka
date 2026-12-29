@@ -9,8 +9,7 @@ import { Watchlist } from './watchlist';
   template: `
     <h1>Look up a stock</h1>
     <p>
-      Type a ticker symbol and press Enter to see its price chart, highs and lows, and key figures.
-      Company names work too. Or
+      Type a ticker symbol and press Enter, or type a company name and choose it from the list. Or
       <a appLookup="AAPL" [compared]="others">compare Apple, Microsoft and Alphabet</a>
       in one chart.
     </p>
