@@ -95,6 +95,13 @@ describe('GET /api/chart/:symbol', () => {
     expect(upstream('/chart/AAPL')[0]).toContain(expected);
   });
 
+  it('introduces itself like a browser, because Yahoo turns away everyone else', async () => {
+    const { port } = yahoo.server.address() as AddressInfo;
+    const direct = await fetch(`http://127.0.0.1:${port}/v8/finance/chart/AAPL?range=1y&interval=1d`);
+    expect(direct.status).toBe(429);
+    expect((await get('/api/chart/AAPL')).status).toBe(200);
+  });
+
   it('asks for the full history by date, because range=max is downsampled', async () => {
     const { bars } = await json<ChartResponse>('/api/chart/AAPL?range=max');
     const [, from] = /period1=(-?\d+)&period2=\d+/.exec(upstream('/chart/AAPL')[0])!;
@@ -595,6 +602,11 @@ describe('the built site', () => {
     expect(policy).toMatch(/script-src 'self' 'sha256-[\w+/=]+';/);
     expect(policy).toContain("default-src 'none'");
     expect(await response.text()).toContain('<title>Site</title>');
+  });
+
+  it('cannot be shown inside the page of someone else', async () => {
+    const policy = (await get('/')).headers.get('content-security-policy');
+    expect(policy).toContain("frame-ancestors 'none'");
   });
 
   it('has Chrome compile scripts while they are still loading', async () => {

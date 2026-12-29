@@ -90,6 +90,11 @@ describe('mergeEvents', () => {
     );
   });
 
+  it('counts a dividend only once when it was paid on the day where the two meet', () => {
+    const both = events([['2026-02-09', 0.26]], [['2026-02-09', '2:1']]);
+    expect(mergeEvents(both, both, at('2026-02-09'))).toEqual(both);
+  });
+
   it('works when one of them has none, or both', () => {
     const recent = events([['2026-02-09', 0.26]]);
     expect(mergeEvents(undefined, recent, at('2025-12-23'))).toEqual(recent);

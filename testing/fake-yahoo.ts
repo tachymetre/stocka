@@ -472,6 +472,11 @@ export function createFakeYahoo(): FakeYahoo {
   const handle = (request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     requests.push(url.pathname + url.search);
+    // Yahoo gives this answer to everyone who does not look like a browser.
+    if (!request.headers['user-agent']?.startsWith('Mozilla/')) {
+      response.writeHead(429).end('Too Many Requests');
+      return;
+    }
     const [, , , resource, lastSegment = ''] = url.pathname.split('/');
     const symbol = decodeURIComponent(lastSegment);
     const instrument = INSTRUMENTS.find(

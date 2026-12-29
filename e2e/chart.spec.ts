@@ -252,6 +252,24 @@ test.describe('reading values', () => {
     await stocka.expectQuote('Microsoft Corporation', '486.21');
     expect(await stocka.hasColor('#00a888')).toBe(true);
   });
+
+  test('rising candles are green, and falling ones are red', async ({ stocka }) => {
+    // With so many days, each candle stands for some of them.
+    const rising = Array.from({ length: 2_000 }, (_, i) => 100 + i);
+    await stocka.rewriteHistory('MSFT', rising);
+    await stocka.rewriteHistory('GOOG', rising.toReversed());
+    await stocka.button('Candles').click();
+    await stocka.button('Max').click();
+    for (const [symbol, name, price, color, other] of [
+      ['MSFT', 'Microsoft Corporation', '486.21', '#00a888', '#d63031'],
+      ['GOOG', 'Alphabet Inc.', '311.04', '#d63031', '#00a888'],
+    ]) {
+      await stocka.lookUp(symbol);
+      await stocka.expectQuote(name, price);
+      await expect.poll(() => stocka.hasColor(color)).toBe(true);
+      expect(await stocka.hasColor(other)).toBe(false);
+    }
+  });
 });
 
 test.describe('the logarithmic scale', () => {

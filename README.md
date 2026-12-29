@@ -238,7 +238,7 @@ price below zero, like that of oil in April 2020, has no logarithm. The chart sh
 
 ## Tests
 
-`npm test` runs almost 900 tests in about ten seconds:
+`npm test` runs more than 900 tests in about ten seconds:
 
 - **Unit tests** for all calculations. Some of them do not check examples but rules, with a hundred
   or more random cases each: zooming never leaves the data, decoding returns what was encoded,
@@ -249,7 +249,7 @@ price below zero, like that of oil in April 2020, has no logarithm. The chart sh
   misbehaves: it hangs, breaks off in the middle of an answer, limits requests, sends HTML instead
   of data, and lets sessions expire.
 
-`npm run e2e` runs almost 270 tests in about two minutes, against the production build in a real
+`npm run e2e` runs more than 270 tests in about two minutes, against the production build in a real
 browser. The first time, get that browser with `npx playwright install chromium`. For the live
 prices, the tests set the clock of the page to the trading hours of New York. The main flows were
 also compared in Firefox 162 and WebKitGTK 2.52, which shares its engine with Safari: every value on
