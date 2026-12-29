@@ -163,6 +163,42 @@ describe('SymbolSearch', () => {
       expect(options()).toEqual(['AAPL', 'AMAT']);
     });
 
+    it('show everything that was found for the text, also under another name', async () => {
+      const found = [match('GOOP', 'Google Income ETF'), match('GOOG', 'Alphabet Inc.')];
+      server.matches('google', found);
+      await search('google');
+      expect(options()).toEqual(['GOOP', 'GOOG']);
+    });
+
+    it('stay while typing on, whatever the accents and the punctuation', async () => {
+      server.matches('coca', [match('KO', 'The Coca-Cola Company')]);
+      await search('coca');
+      type('coca cola');
+      await page.whenStable();
+      expect(options()).toEqual(['KO']);
+      server.matches('nes', [match('NESN.SW', 'Nestlé S.A.')]);
+      await search('nes');
+      type('nestle s');
+      await page.whenStable();
+      expect(options()).toEqual(['NESN.SW']);
+    });
+
+    it('keep what was chosen when the next answer arrives', async () => {
+      await search('a');
+      server.matches('ap', [APPLIED, AMAZON, APPLE]);
+      server.matches('app', [APPLIED]);
+      for (const [text, chosen] of [['ap', 'AAPL'], ['app', null]]) {
+        const release = server.hold(`/api/search?q=${text}`);
+        await search(text!);
+        while (activeOption() !== 'AAPL') await press('ArrowDown');
+        release();
+        await settle();
+        await page.whenStable();
+        expect(options()[0]).toBe('AMAT');
+        expect(activeOption()).toBe(chosen);
+      }
+    });
+
     it('put the exact symbol first and fetch its chart right away', async () => {
       await search('aapl');
       expect(options()).toEqual(['AAPL', 'AAPL.MX']);

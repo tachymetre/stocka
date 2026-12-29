@@ -107,13 +107,10 @@ export class SymbolSearch {
   protected readonly isDismissed = signal(true);
   #timer = 0;
 
-  /** Filters what is there while the next answer is still on its way. */
   protected readonly matches = computed(() => {
-    const text = this.#text().trim().toUpperCase();
-    if (!text) return [];
-    const symbol = normalizeSymbol(text);
-    return this.#found()
-      .filter((match) => match.symbol.startsWith(symbol) || match.name.toUpperCase().includes(text))
+    const symbol = normalizeSymbol(this.#text());
+    if (!symbol) return [];
+    return [...this.#found()]
       .sort((a, b) => Number(b.symbol === symbol) - Number(a.symbol === symbol))
       .slice(0, MAX_MATCHES);
   });
@@ -131,7 +128,10 @@ export class SymbolSearch {
     if (!text.trim()) return;
     const known = this.#api.peekSearch(text);
     if (known) this.#found.set(known);
-    else this.#timer = window.setTimeout(() => void this.#search(text), DEBOUNCE_MS);
+    else {
+      this.#narrowDown(text);
+      this.#timer = window.setTimeout(() => void this.#search(text), DEBOUNCE_MS);
+    }
   }
 
   protected press(event: KeyboardEvent): void {
@@ -182,12 +182,34 @@ export class SymbolSearch {
     else field.select();
   }
 
+  /**
+   * Keeps what still fits while the next answer is on its way. The answer itself is not filtered:
+   * Yahoo also knows Alphabet as Google.
+   */
+  #narrowDown(text: string): void {
+    const symbol = normalizeSymbol(text);
+    const name = lettersOf(text);
+    this.#found.update((found) =>
+      found.filter(
+        (match) => match.symbol.startsWith(symbol) || (name && lettersOf(match.name).includes(name)),
+      ),
+    );
+  }
+
   async #search(text: string): Promise<void> {
     const matches = await this.#api.search(text).catch(() => null);
     // Answers can overtake each other, and without suggestions the box still works.
     if (!matches || text !== this.#text()) return;
+    const chosen = this.matches()[this.active()]?.symbol;
     this.#found.set(matches);
+    // Enter must not open another one because the list has changed at the last moment.
+    this.active.set(this.matches().findIndex(({ symbol }) => symbol === chosen));
     const exact = matches.find(({ symbol }) => symbol === normalizeSymbol(text));
     if (exact) this.prefetch(exact.symbol);
   }
+}
+
+/** Hardly anyone types the accent of Nestlé, or the hyphen of Coca-Cola. */
+function lettersOf(text: string): string {
+  return text.normalize('NFD').replace(/\W/g, '').toUpperCase();
 }
