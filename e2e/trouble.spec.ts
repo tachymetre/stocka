@@ -221,6 +221,38 @@ test.describe('when the connection is the problem', () => {
     await expect(alert(page)).toContainText('The server sent an answer that makes no sense.');
   });
 
+  test('no request waits for longer than 20 seconds', async ({ page, stocka }) => {
+    const limits: [path: string, limit: number | undefined][] = [];
+    await page.exposeFunction('report', (url: string, limit?: number) => {
+      limits.push([url.split(/[?/]/)[2], limit]);
+    });
+    await page.addInitScript(() => {
+      const { fetch } = window;
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      const known = new WeakMap<AbortSignal, number>();
+      AbortSignal.timeout = (limit) => {
+        const signal = timeout(limit);
+        known.set(signal, limit);
+        return signal;
+      };
+      window.fetch = (url, options) => {
+        const limit = options?.signal ? known.get(options.signal) : undefined;
+        void (window as unknown as { report: (...args: unknown[]) => void }).report(url, limit);
+        return fetch(url, options);
+      };
+    });
+    // Both pages send their first request before the application has loaded.
+    await stocka.open('/?symbol=AAPL');
+    await stocka.expectQuote('Apple Inc.', '273.55');
+    await stocka.open();
+    await stocka.field.fill('micro');
+    await expect(stocka.suggestions).toBeVisible();
+    await stocka.lookUp('MSFT');
+    await stocka.expectQuote('Microsoft Corporation', '486.21');
+    expect(new Set(limits.map(([path]) => path))).toEqual(new Set(['chart', 'details', 'overview', 'search']));
+    for (const [path, limit] of limits) expect(limit, path).toBe(20_000);
+  });
+
   test('looking up works without suggestions', async ({ page, stocka }) => {
     await page.route('**/api/search?*', (route) => route.abort());
     await stocka.open();

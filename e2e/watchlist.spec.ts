@@ -28,6 +28,23 @@ test.describe('the watchlist', () => {
     }
   });
 
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`shows gains in green and losses in red, ${colorScheme}`, async ({ page, stocka }) => {
+      await page.emulateMedia({ colorScheme });
+      await stocka.open();
+      const colors = new Map<string, string>();
+      for (const symbol of EXAMPLES) {
+        const change = stocka.line(symbol).locator('.change');
+        await expect(change).toHaveText(/%/);
+        const [red, green] = await change.evaluate((element) =>
+          getComputedStyle(element).color.match(/\d+/g)!.map(Number),
+        );
+        colors.set((await change.innerText()).trim().charAt(0), green > red ? 'green' : 'red');
+      }
+      expect([...colors].sort()).toEqual([['▲', 'green'], ['▼', 'red']]);
+    });
+  }
+
   test('keeps a stock, and still has it after a visit elsewhere', async ({ page, stocka }) => {
     await stocka.open('/?symbol=BRK-B');
     await stocka.expectQuote('Berkshire Hathaway Inc.', '502.30');
