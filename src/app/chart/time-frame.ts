@@ -1,6 +1,6 @@
 import type { Dataset } from '../../../shared/api';
 import { firstBarAt } from '../../../shared/bars';
-import { fitViewport } from './viewport';
+import { MIN_VISIBLE_BARS, fitViewport } from './viewport';
 import type { Viewport } from './viewport';
 
 export const TIME_FRAMES = [
@@ -15,6 +15,8 @@ export const TIME_FRAMES = [
 ] as const;
 
 export type TimeFrame = (typeof TIME_FRAMES)[number]['id'];
+
+const DAY = 86_400;
 
 export const DEFAULT_TIME_FRAME: TimeFrame = '1y';
 
@@ -72,6 +74,28 @@ function monthsBefore(date: Date, months: number): number {
   // Six months before August 31 is the last day of February, not March 3.
   const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   return Date.UTC(year, month, Math.min(date.getUTCDate(), lastDay)) / 1000;
+}
+
+/** The first bar of the year in which daily bars end. */
+export function firstBarOfYear(time: Float64Array): number {
+  const start = time.length === 0 ? null : startOf('ytd', time[time.length - 1]);
+  return start === null ? 0 : firstBarAt(time, start);
+}
+
+/**
+ * Adds the next days to a year that has just begun. A chart needs some bars to look like one, and
+ * without these, the year to date would fill up with days of the year before.
+ */
+export function withNextDays(time: Float64Array, yearStart: number): Float64Array {
+  const missing = MIN_VISIBLE_BARS - (time.length - yearStart);
+  if (yearStart === 0 || missing <= 0) return time;
+  const isOpen = (day: number) => ![0, 6].includes(new Date(day * 1000).getUTCDay());
+  const neverCloses = !time.slice(-MIN_VISIBLE_BARS).every(isOpen);
+  const days = [...time];
+  for (let day = time[time.length - 1] + DAY; days.length < time.length + missing; day += DAY) {
+    if (neverCloses || isOpen(day)) days.push(day);
+  }
+  return Float64Array.from(days);
 }
 
 /** Whether a time frame is a window on the daily bars, and so has a longer history behind it. */

@@ -170,11 +170,11 @@ function priceLines({ symbol, bars, averages }: ChartData): PlotLine[] {
   return [main, ...averages].map((line) => ({ ...line, factor: 1, shift: 0 }));
 }
 
-/** Every stock starts at zero on the left edge of the chart. */
+/** Every stock starts at zero: on the left edge, or with the close before the day or the year. */
 function percentLines(data: ChartData, view: Viewport): PlotLine[] {
   const main = { symbol: data.symbol, color: 0, close: data.bars.close, reference: data.reference };
   return [main, ...data.compared].flatMap(({ symbol, color, close, reference }) => {
-    const start = close && startingPrice(close, view, reference);
+    const start = close && startingPrice(close, view, reference, data.yearStart);
     // A percentage of nothing, or of less, means nothing.
     return close && start && start > 0
       ? [{ symbol, color, close, factor: 100 / start, shift: -100 }]

@@ -63,6 +63,7 @@ export function chartData(bars: Bars, options: Partial<ChartData> = {}): ChartDa
     currency: 'USD',
     decimals: 2,
     reference: null,
+    yearStart: null,
     previousClose: null,
     events: [],
     canHaveEvents: false,

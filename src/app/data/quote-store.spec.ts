@@ -244,6 +244,31 @@ describe('QuoteStore', () => {
       expect(store.chart()!.data.reference).toBeNull();
     });
 
+    it('knows where the year begins, only in the year to date', async () => {
+      store.lookUp('AAPL');
+      await settle();
+      expect(store.chart()!.data.yearStart).toBeNull();
+      store.changeFrame('ytd');
+      const { data, view } = store.chart()!;
+      expect(data.bars.time[data.yearStart!]).toBe(at('2026-01-01'));
+      expect(view).toEqual({ from: data.yearStart, to: data.bars.time.length });
+      expect(data.reference).toBeNull();
+    });
+
+    it('shows no day of the old year when a new one has just begun', async () => {
+      const quote = sampleQuote({ time: at('2027-01-04 16:00') });
+      server.chart(quote, '1y', barsAt(weekdays('2026-01-05', '2027-01-04')));
+      server.chart(quote, 'max', barsAt(weekdays('2016-01-04', '2027-01-04')));
+      store.lookUp('AAPL');
+      await settle();
+      store.changeFrame('ytd');
+      const { data, view } = store.chart()!;
+      expect(data.bars.time[view.from]).toBe(at('2027-01-01'));
+      expect(data.bars.time.at(-1)).toBe(at('2027-01-04'));
+      expect(view.to - view.from).toBe(8);
+      expect(view.to).toBe(data.time.length);
+    });
+
     it('compares the latest day with the same price as the headline', async () => {
       const base = async () => {
         await settle();

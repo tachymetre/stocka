@@ -54,6 +54,7 @@ const NO_DATA: ChartData = {
   currency: '',
   decimals: 2,
   reference: null,
+  yearStart: null,
   previousClose: null,
   events: [],
   canHaveEvents: false,
@@ -393,10 +394,10 @@ function readIndicators({ averages, strength, decimals }: ChartData, index: numb
 
 /** The change of every stock from the left edge of the chart to a bar. */
 function compareLines(data: ChartData, view: Viewport, until: number): Reading[] {
-  const { symbol, bars, reference, compared } = data;
+  const { symbol, bars, reference, yearStart, compared } = data;
   const main = { symbol, color: 0, close: bars.close, reference, problem: null };
   return [main, ...compared].map(({ symbol, color, close, reference, problem }) => {
-    const change = close && changeUntil(until, { close, reference }, view);
+    const change = close && changeUntil(until, { close, reference }, view, yearStart);
     return {
       label: symbol,
       value: problem ?? (close ? formatChange(change) : '…'),
