@@ -88,7 +88,7 @@ describe('GET /api/chart/:symbol', () => {
     ['1d', 'range=1d&interval=1m'],
     ['5d', 'range=5d&interval=5m'],
     ['1mo', 'range=1mo&interval=15m'],
-    ['1y', 'range=1y&interval=1d'],
+    ['1y', 'interval=1d'],
     ['max', 'interval=1d'],
   ])('asks Yahoo for the right bars for %s', async (range, expected) => {
     expect((await get(`/api/chart/AAPL?range=${range}`)).status).toBe(200);
@@ -100,6 +100,17 @@ describe('GET /api/chart/:symbol', () => {
     const direct = await fetch(`http://127.0.0.1:${port}/v8/finance/chart/AAPL?range=1y&interval=1d`);
     expect(direct.status).toBe(429);
     expect((await get('/api/chart/AAPL')).status).toBe(200);
+  });
+
+  it('has the whole year, although range=1y lacks its first day after the closing bell', async () => {
+    const { bars } = await json<ChartResponse>('/api/chart/AAPL?range=1y');
+    const { time } = decodeBars(bars);
+    const [first, last] = [time[0], time.at(-1)!].map((seconds) => new Date(seconds * 1000));
+    first.setUTCFullYear(first.getUTCFullYear() + 1);
+    // Two weeks more, because the latest price can be from before a long holiday.
+    const days = (last.getTime() - first.getTime()) / 86_400_000;
+    expect(days).toBeGreaterThanOrEqual(13);
+    expect(days).toBeLessThan(18);
   });
 
   it('asks for the full history by date, because range=max is downsampled', async () => {
@@ -546,7 +557,7 @@ describe('GET /api/search', () => {
     await get('/api/search?q=aapl');
     const [suggestions, chart] = [upstream('/v1/finance/search'), upstream('/v8/finance/chart/AAPL')];
     expect(suggestions).toHaveLength(1);
-    expect(chart).toEqual([expect.stringContaining('range=1y')]);
+    expect(chart).toEqual([expect.stringContaining('interval=1d')]);
     // Whoever presses Enter now gets that one.
     expect((await get('/api/chart/AAPL')).status).toBe(200);
     expect(upstream('/v8/finance/chart/AAPL')).toHaveLength(1);

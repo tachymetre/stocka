@@ -26,9 +26,15 @@ const DAY = 86_400;
 const BEGINNING = Date.UTC(1900, 0) / 1000;
 
 /**
- * `15m` for a month because Yahoo returns hourly bars when asked for `30m`, and an
- * explicit start date for the full history because `range=max` comes back
- * downsampled to monthly bars.
+ * A year and two weeks. The year ends with the latest price, and that one can be from before a
+ * long holiday.
+ */
+const YEAR = 380 * DAY;
+
+/**
+ * `15m` for a month because Yahoo returns hourly bars when asked for `30m`, and
+ * explicit start dates for daily bars: `range=1y` lacks the first day of the year
+ * after the closing bell, and `range=max` comes back downsampled to monthly bars.
  */
 function chartWindow(dataset: Dataset, nowSeconds: number): Record<string, string> {
   switch (dataset) {
@@ -39,10 +45,9 @@ function chartWindow(dataset: Dataset, nowSeconds: number): Record<string, strin
     case '1mo':
       return { range: '1mo', interval: '15m' };
     case '1y':
-      return { range: '1y', interval: '1d' };
     case 'max':
       return {
-        period1: String(BEGINNING),
+        period1: String(dataset === 'max' ? BEGINNING : nowSeconds - YEAR),
         period2: String(nowSeconds + DAY),
         interval: '1d',
       };
