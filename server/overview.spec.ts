@@ -46,6 +46,12 @@ describe('toOverview', () => {
     expect(trendOf([7])).toEqual([50]);
   });
 
+  it('leaves out what is older than a year', () => {
+    const year = Array.from({ length: 366 }, (_, day) => 100 + day);
+    const before = Array.from({ length: 14 }, () => 1_000);
+    expect(trendOf([...before, ...year])).toEqual(trendOf(year));
+  });
+
   it('is short, stays in its frame and ends with the latest price, however long the year is', async () => {
     const price = fc.integer({ min: 1, max: 1_000_000 }).map((cents) => cents / 100);
     await fc.assert(

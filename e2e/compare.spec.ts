@@ -44,6 +44,17 @@ test.describe('comparing stocks', () => {
     await expect(stocka.compare).toHaveValue('');
   });
 
+  test('several typed symbols become as many lines, now and after a reload', async ({ page, stocka }) => {
+    await stocka.open('/?symbol=AAPL');
+    await stocka.compareWith('msft, goog');
+    await expect(stocka.value('MSFT')).toContainText('%');
+    await expect(stocka.value('GOOG')).toContainText('%');
+    await expect(page).toHaveURL('/?symbol=AAPL&compare=MSFT+GOOG');
+    const before = await page.locator('.chart-readout').innerText();
+    await page.reload();
+    await expect(page.locator('.chart-readout')).toHaveText(before, { useInnerText: true });
+  });
+
   test('says the same as the pages of the stocks, in every time frame', async ({ stocka }) => {
     const apple = await changesOf(stocka, 'AAPL', 'Apple Inc.');
     const microsoft = await changesOf(stocka, 'MSFT', 'Microsoft Corporation');

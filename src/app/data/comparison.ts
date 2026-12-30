@@ -54,25 +54,19 @@ export class Comparison {
     this.#api = api;
   }
 
-  /** Replaces the whole selection. Stocks that were there before keep their colour. */
-  set(symbols: readonly string[]): void {
-    this.#stocks.update((stocks) => stocks.filter(({ symbol }) => symbols.includes(symbol)));
-    for (const symbol of symbols) this.add(symbol);
-  }
-
-  /** Returns false when the stock is already there, or when there are enough. */
-  add(symbol: string): boolean {
-    if (this.isFull() || this.symbols().includes(symbol)) return false;
-    this.#stocks.update((stocks) => {
+  /**
+   * Replaces the whole selection, up to the limit. Stocks that were there before keep their colour.
+   * The main stock has its line already, and cannot be one of the others, too.
+   */
+  set(symbols: readonly string[], main?: string): void {
+    const stocks = this.#stocks().filter(({ symbol }) => symbols.includes(symbol));
+    for (const symbol of symbols) {
+      if (symbol === main || stocks.some((stock) => stock.symbol === symbol)) continue;
       let color = 1;
       while (stocks.some((stock) => stock.color === color)) color++;
-      return [...stocks, { symbol, color }];
-    });
-    return true;
-  }
-
-  remove(symbol: string): void {
-    this.#stocks.update((stocks) => stocks.filter((stock) => stock.symbol !== symbol));
+      if (color <= MAX_COMPARED) stocks.push({ symbol, color });
+    }
+    this.#stocks.set(stocks);
   }
 
   /** Asks for the prices that belong to a lookup. What is in memory needs no request. */

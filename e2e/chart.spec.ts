@@ -37,6 +37,21 @@ test.describe('time frames', () => {
     });
   }
 
+  test('a year is the same year before and after the full history is there', async ({ page, stocka }) => {
+    const release = await stocka.hold('**/api/chart/AAPL?range=max');
+    await page.reload();
+    await stocka.expectQuote('Apple Inc.', '273.55');
+    await expect(stocka.value('Range')).toHaveText('Dec 23, 2025 – Dec 23, 2026');
+    const change = await stocka.value('Change').innerText();
+    release();
+    await page.waitForLoadState('networkidle');
+    await stocka.button('6M').click();
+    await expect(stocka.value('Change')).not.toHaveText(change);
+    await stocka.button('1Y').click();
+    await expect(stocka.value('Range')).toHaveText('Dec 23, 2025 – Dec 23, 2026');
+    await expect(stocka.value('Change')).toHaveText(change);
+  });
+
   test('the year to date counts from the last close of the year before', async ({ page, stocka }) => {
     const answer = await page.request.get('/api/chart/AAPL?range=1y');
     const { bars } = (await answer.json()) as ChartResponse;

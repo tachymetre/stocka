@@ -27,6 +27,8 @@ describe('lookups in the address bar', () => {
     ['?compare=msft%20brk.b', ['MSFT', 'BRK-B']],
     // Typed by hand.
     ['?compare=MSFT,GOOG,+SPY,', ['MSFT', 'GOOG', 'SPY']],
+    // Company names have such signs, symbols have at least one letter.
+    ['?compare=AT%26T+%26+M%26M.NS+-', ['AT&T', 'M&M.NS']],
     ['?symbol=AAPL&compare=', []],
     ['?symbol=AAPL', []],
   ])('reads the other stocks in %s', (query, expected) => {

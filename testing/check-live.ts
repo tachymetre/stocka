@@ -84,16 +84,16 @@ async function events(): Promise<string> {
 await check('AAPL, 1 day', () => chart('AAPL', '1d', 1, 391));
 await check('AAPL, 5 days', () => chart('AAPL', '5d', 100, 400));
 await check('AAPL, 1 month', () => chart('AAPL', '1mo', 300, 700));
-await check('AAPL, 1 year', () => chart('AAPL', '1y', 240, 266));
+await check('AAPL, 1 year', () => chart('AAPL', '1y', 250, 276));
 await check('AAPL, full history', () => chart('AAPL', 'max', 11_000));
 await check('dividends and splits', events);
-await check('index', () => chart('^GSPC', '1y', 240, 266));
-await check('cryptocurrency', () => chart('BTC-USD', '1y', 360, 367));
-await check('currency', () => chart('EURUSD=X', '1y', 250, 270));
+await check('index', () => chart('^GSPC', '1y', 250, 276));
+await check('cryptocurrency', () => chart('BTC-USD', '1y', 379, 382));
+await check('currency', () => chart('EURUSD=X', '1y', 260, 282));
 await check('Tokyo, 1 day', () => chart('7203.T', '1d', 1, 391));
-await check('Tokyo, 1 year', () => chart('7203.T', '1y', 230, 266));
+await check('Tokyo, 1 year', () => chart('7203.T', '1y', 240, 276));
 await check('fund, 5 days', () => chart('VFIAX', '5d', 4, 5));
-await check('fund, 1 year', () => chart('VFIAX', '1y', 240, 266));
+await check('fund, 1 year', () => chart('VFIAX', '1y', 250, 276));
 await check('unknown symbol', async () => {
   const error = await yahoo.chart('NOSUCHSYMBOL', '1y').then(() => null, (reason: unknown) => reason);
   expect(error instanceof ApiError && error.code === 'not_found', `expected not_found, got ${error}`);

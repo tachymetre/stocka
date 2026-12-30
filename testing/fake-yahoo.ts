@@ -262,9 +262,12 @@ function chart(instrument: Instrument, query: URLSearchParams, price = instrumen
   const at = (day: Day, seconds: number) => day.date + seconds - utcOffset(instrument, day.date);
 
   if (interval === '1d') {
-    const since = range === '1y' ? last.date - 365 * DAY : Number(query.get('period1') ?? 0);
-    for (const day of count ? days.slice(-count) : days) {
-      if (day.date >= since) rows.push([at(day, instrument.opens), day]);
+    // As this clock stands still, a start date only says how long ago it is.
+    const asked = Number(query.get('period2')) - Number(query.get('period1'));
+    // After the closing bell, Yahoo's year begins a day later than it did before.
+    const since = range === '1y' ? last.date - 364 * DAY : FAKE_NOW + DAY - asked;
+    for (const day of count ? days.slice(-count) : days.filter(({ date }) => date >= since)) {
+      rows.push([at(day, instrument.opens), day]);
     }
     const today = rows.length - 1;
     if (instrument.missing === 'today') rows[today] = [rows[today][0], null];

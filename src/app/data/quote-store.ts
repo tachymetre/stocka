@@ -17,7 +17,7 @@ import {
 import type { TimeFrame } from '../chart/time-frame';
 import type { Viewport } from '../chart/viewport';
 import { Comparison } from './comparison';
-import { lookupUrl, readCompared, readLookup } from './lookup';
+import { lookupUrl, readCompared, readLookup, readSymbols } from './lookup';
 import type { Lookup } from './lookup';
 import { MarketApi, MarketError } from './market-api';
 import type { Chart } from './market-api';
@@ -115,8 +115,7 @@ export class QuoteStore {
       this.#close();
       return;
     }
-    const compared = readCompared(location.search);
-    this.comparison.set(compared.filter((symbol) => symbol !== lookup.symbol));
+    this.comparison.set(readCompared(location.search), lookup.symbol);
     void this.#show(lookup, startedAt);
   }
 
@@ -145,18 +144,19 @@ export class QuoteStore {
     void this.#show(lookup);
   }
 
-  /** Adds another stock to the chart. */
+  /** Adds one or more stocks to the chart. */
   compareWith(text: string): void {
     const lookup = this.#lookup();
-    const symbol = normalizeSymbol(text);
-    if (!lookup || !symbol || symbol === lookup.symbol || !this.comparison.add(symbol)) return;
+    if (!lookup) return;
+    const { comparison } = this;
+    comparison.set([...comparison.symbols(), ...readSymbols(text)], lookup.symbol);
+    comparison.load(lookup);
     this.#correctAddress(lookup);
-    this.comparison.load(lookup);
   }
 
   stopComparing(symbol: string): void {
     const lookup = this.#lookup();
-    this.comparison.remove(symbol);
+    this.comparison.set(this.comparison.symbols().filter((each) => each !== symbol));
     if (lookup) this.#correctAddress(lookup);
   }
 
